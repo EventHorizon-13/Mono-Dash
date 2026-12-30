@@ -28,7 +28,10 @@ import XCTest
         XCTAssertTrue(diskRoute.isHittable);diskRoute.tap()
         XCTAssertTrue(app.staticTexts["fixture-disk"].firstMatch.waitForExistence(timeout:10),"No storage response")
         app.tabBars.buttons["文件"].tap()
-        let file=app.staticTexts["fixture.txt"].firstMatch;XCTAssertTrue(file.waitForExistence(timeout:12),"No fixture response in file browser: \(app.debugDescription)")
+        let file=app.buttons["files.row./fixture.txt"].firstMatch
+        XCTAssertTrue(file.waitForExistence(timeout:12),"No fixture response in file browser: \(app.debugDescription)")
+        XCTAssertTrue(file.label.contains("fixture.txt"),"The actual fixture name must appear in the actionable row")
+        XCTAssertTrue(file.isHittable,"The file must be navigable in the native list")
         screenshot(app,"native-files")
         file.tap()
         let editor=app.textViews["文件内容"].firstMatch

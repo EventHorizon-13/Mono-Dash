@@ -39,21 +39,22 @@ generate_project
 bash Tools/portable.sh
 SIM=$(python3 - <<'PY'
 import json,subprocess
-def read(args):return json.loads(subprocess.check_output(['xcrun','simctl','list']+args+['--json']))
+def read(args):return json.loads(subprocess.check_output(['xcrun','simctl','list']+args+['--json'],timeout=40))
 r=[x for x in read(['runtimes'])['runtimes'] if x.get('isAvailable') and 'iOS' in x['identifier'] and str(x.get('version','')).startswith('26.')]
 if not r: raise SystemExit('No available iOS 26 Simulator runtime')
 rt=max(r,key=lambda x:tuple(int(t) for t in x['version'].split('.')))['identifier']
 ds=[x for x in read(['devices'])['devices'].get(rt,[]) if x.get('isAvailable') and 'iPhone' in x['name']]
-if ds: print(ds[0]['udid'])
+if ds: print(next((d for d in ds if d['name']=='iPhone 17'),ds[0])['udid'])
 else:
  typ=next(t['identifier'] for t in read(['devicetypes'])['devicetypes'] if t['name']=='iPhone 17')
- print(subprocess.check_output(['xcrun','simctl','create','Mono-26',typ,rt],text=True).strip())
+ print(subprocess.check_output(['xcrun','simctl','create','Mono-26',typ,rt],text=True,timeout=45).strip())
 PY
 )
 
 printf '%s\n' "$SIM" >out/simulator.udid
-# Let the real simulator boot while SwiftPM and native targets build.
-xcrun simctl boot "$SIM" || true
+{ uname -m; sw_vers; df -h /; xcodebuild -version; xcrun simctl list runtimes; xcrun simctl list devices | grep -F "$SIM"; } | tee out/simulator-environment.txt
+# CI waits for the UI system to finish booting before starting heavy compile.
+# bootstatus -b below handles already-booted and shutdown devices alike.
 }
 sim_id() {
   if [[ ! -s out/simulator.udid ]]; then echo "Missing prepared simulator ID" >&2; return 1; fi
@@ -83,7 +84,14 @@ sim=sys.argv[1]
 try:
     subprocess.run(["xcrun","simctl","bootstatus",sim,"-b"],timeout=300,check=True)
 except (subprocess.TimeoutExpired,subprocess.CalledProcessError):
-    subprocess.run(["xcrun","simctl","list","devices","booted"],timeout=30)
+    with open("out/simulator-boot-tail.log","w") as log:
+        for command in (["xcrun","simctl","list","devices","booted"], ["/usr/bin/log","show","--last","2m","--style","compact","--predicate",'process == "CoreSimulatorService" AND (eventMessage CONTAINS[c] "error" OR eventMessage CONTAINS[c] "failed")']):
+            try:
+                result=subprocess.run(command,timeout=12,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+                tail="\n".join(result.stdout.splitlines()[-80:])
+                print(tail,file=log); print(tail)
+            except (subprocess.TimeoutExpired,OSError) as exc:
+                print(str(exc),file=log)
     print("Simulator failed to reach booted+ready within five minutes.",file=sys.stderr)
     raise SystemExit(1)
 PY_SIM_BOOT
@@ -154,6 +162,6 @@ case "$stage" in
   test) wait_for_boot; run_tests unit; run_tests ui ;;
   evidence) export_evidence ;;
   device) package_device ;;
-  all) prepare; resolve_packages; compile_tests; wait_for_boot; run_tests unit; run_tests ui; export_evidence; package_device ;;
+  all) prepare; wait_for_boot; resolve_packages; compile_tests; run_tests unit; run_tests ui; export_evidence; package_device ;;
   *) echo "Usage: $0 [project|prepare|resolve|resolve-device|compile|boot|unit|ui|test|evidence|device|all]" >&2; exit 64 ;;
 esac

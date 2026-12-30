@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: mono-native-ios26-separated-gates-v2-${{ github.ref }}
+  group: mono-native-ios26-arm-simulator-v3-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   portable-contracts:
@@ -19,17 +19,20 @@ jobs:
   simulator:
     # Apple's iOS 26 SDK and Simulator are selected and asserted in ci.sh,
     # independently of the macOS host version. Keep the 26-only target.
-    # Standard public Intel runners avoid the hosted arm64 capacity queue.
-    # This host publishes Xcode 26 + the universal iOS 26 simulator runtime.
-    runs-on: macos-15-intel
-    # A cold public Intel runner resolves native SDKs and builds both simulator
-    # and real-device slices; never skip test gates to fit a slow network.
+    # Intel CoreSimulator can stall before XCTest at Waiting on System App.
+    # Run the UI on native Apple Silicon; keep the independent device job.
+    runs-on: macos-26
+    # Real functional tests and per-test timeouts remain unchanged.
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
       - name: Select Xcode 26 and prepare iPhone simulator
+        timeout-minutes: 9
         run: bash NativeiOS/Tools/ci.sh prepare
+      - name: Confirm iPhone Simulator has completed boot
+        timeout-minutes: 6
+        run: bash NativeiOS/Tools/ci.sh boot
       # Cache only public SwiftPM git objects, not built binaries, trust grants,
       # signing material, checked-out mutable sources, or the user's panel data.
       - name: Restore public SwiftPM source repositories
@@ -48,9 +51,6 @@ jobs:
           key: ${{ steps.package-cache.outputs.cache-primary-key }}
       - name: Compile SwiftUI app, widget and XCTest bundles with iOS 26 SDK
         run: bash NativeiOS/Tools/ci.sh compile
-      - name: Confirm iPhone Simulator has completed boot
-        timeout-minutes: 6
-        run: bash NativeiOS/Tools/ci.sh boot
       - name: Run native unit tests on iPhone
         timeout-minutes: 16
         run: bash NativeiOS/Tools/ci.sh unit
@@ -69,6 +69,8 @@ jobs:
             NativeiOS/out/*.xcresult
             NativeiOS/out/packages.log
             NativeiOS/out/compile.log
+            NativeiOS/out/simulator-environment.txt
+            NativeiOS/out/simulator-boot-tail.log
             NativeiOS/out/*-tests.log
             NativeiOS/out/device.log
             NativeiOS/out/native-linkage.txt

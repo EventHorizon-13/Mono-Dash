@@ -218,7 +218,7 @@ struct FilesHome: View {
                 if f.favorite>0{Image(systemName:"star.fill").font(.caption2).foregroundStyle(.secondary)}
             }.frame(maxWidth:.infinity).frame(minHeight:80).contentShape(Rectangle())
                 .overlay(alignment:.topTrailing){if state.editMode {selectionIcon(f)}}
-        }.buttonStyle(.plain).contextMenu{fileMenu(f)}
+        }.buttonStyle(.plain).accessibilityIdentifier("files.row."+f.path).contextMenu{fileMenu(f)}
     }
     private func selectionIcon(_ f:PanelFile)->some View {
         Image(systemName:state.selection.contains(f.id) ? "checkmark.circle.fill":"circle").foregroundStyle(Color.accentColor)
@@ -234,7 +234,7 @@ struct FilesHome: View {
                 if f.favorite>0{Image(systemName:"star.fill").font(.caption).foregroundStyle(.secondary)}
                 if f.directory{Image(systemName:"chevron.right").font(.caption).foregroundStyle(.tertiary)}
             }
-        }.contextMenu{fileMenu(f)}
+        }.accessibilityIdentifier("files.row."+f.path).contextMenu{fileMenu(f)}
     }
     @ToolbarContentBuilder private var browserToolbar:some ToolbarContent {
         ToolbarItem(placement:.topBarTrailing){optionsMenu}
