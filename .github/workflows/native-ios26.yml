@@ -21,7 +21,9 @@ jobs:
     # independently of the macOS host version. Keep the 26-only target.
     # Intel CoreSimulator can stall before XCTest at Waiting on System App.
     # Run the UI on native Apple Silicon; keep the independent device job.
-    runs-on: macos-26
+    # Both labels below are standard (free public-repo) native ARM hosts. If
+    # GitHub fails to allocate the first pool, a re-run can acquire the other.
+    runs-on: ${{ github.run_attempt == 1 && 'macos-15' || 'macos-26' }}
     # Real functional tests and per-test timeouts remain unchanged.
     timeout-minutes: 90
     steps:
@@ -80,7 +82,9 @@ jobs:
           retention-days: 7
   device:
     name: Compile and validate unsigned arm64 app in parallel
-    runs-on: macos-15-intel
+    # Device cross-compilation needs no CoreSimulator; use alternate standard
+    # Intel pools between attempts without changing source or verification.
+    runs-on: ${{ github.run_attempt == 1 && 'macos-26-intel' || 'macos-15-intel' }}
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
@@ -96,15 +100,16 @@ jobs:
         run: bash NativeiOS/Tools/ci.sh resolve-device
       - name: Build and validate arm64 iPhone package from this checkout
         run: bash NativeiOS/Tools/ci.sh device
-      # One verified source/job, one exact immutable cache key. This is a
-      # transient handoff, NOT a dependency or an install artifact for users.
+      # Scope by exact run + commit. A later retry may reuse a successful
+      # device job from this same source while rerunning a failed simulator.
+      # This is a transient handoff, not a user-facing install artifact.
       - name: Stage this run’s unsigned package until simulator tests pass
         uses: actions/cache/save@v4
         with:
           path: |
             NativeiOS/out/MonoDash-iOS26-unsigned.ipa
             NativeiOS/out/SHA256.txt
-          key: native-ipa-stage-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          key: native-ipa-stage-${{ github.run_id }}-${{ github.sha }}
       - name: Device validation logs (no installable payload)
         if: always()
         uses: actions/upload-artifact@v4
@@ -126,7 +131,7 @@ jobs:
           path: |
             NativeiOS/out/MonoDash-iOS26-unsigned.ipa
             NativeiOS/out/SHA256.txt
-          key: native-ipa-stage-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          key: native-ipa-stage-${{ github.run_id }}-${{ github.sha }}
           fail-on-cache-miss: true
       - name: Recheck exact package bytes and ZIP integrity
         working-directory: NativeiOS/out
