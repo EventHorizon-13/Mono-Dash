@@ -233,7 +233,7 @@ struct OpImages: View {
               fields: [
                 .init("name", "镜像名", .text, true),
                 .init("from", "Dockerfile 来源", .pick(["edit", "path"])),
-                .init("dockerfile", "Dockerfile 内容或服务器路径", .multiline, true),
+                .init("dockerfile", "Dockerfile 内容或服务器路径", .dockerfile(api, sourceKey: "from"), true),
                 .init("tags", "其他标签（每行一项）", .lines), .init("args", "构建参数（每行一项）", .lines),
               ]
             ) { d in try await opJob(api, "containers/image/build", d) }
@@ -249,7 +249,7 @@ struct OpImages: View {
             }
           }
           NavigationLink("导入归档") {
-            OpForm("导入归档", fields: [.init("paths", "服务器上的归档路径（每行一项）", .lines, true)]) { d in
+            OpForm("导入归档", fields: [.init("paths", "服务器上的归档路径（每行一项）", .serverPaths(api), true)]) { d in
               try await opJob(api, "containers/image/load", d)
             }
           }
@@ -291,10 +291,13 @@ struct OpImageDetail: View {
         OpForm(
           "导出镜像",
           fields: [
-            .init("tagName", "镜像标签", .text, true), .init("path", "服务器上的目录", .text, true),
+            .init("tagName", "镜像标签", .text, true), .init("path", "服务器上的目录", .serverPath(api, folders: true), true),
             .init("name", "归档文件名", .text, true),
           ], initial: ["tagName": name]
-        ) { v in try await opJob(api, "containers/image/save", v) }
+        ) { v in
+          _ = try FilePaths.leaf(opText(v, "name"))
+          return try await opJob(api, "containers/image/save", v)
+        }
       }
       if !opBool(r, "isUsed") {
         OpAction("移除镜像", name) {

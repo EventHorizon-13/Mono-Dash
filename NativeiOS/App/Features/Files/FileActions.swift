@@ -35,6 +35,10 @@ struct FileActionScreen: View {
     @State private var failure:String?
     @State private var findRequest=0
     @State private var readOnly=false
+    @State private var codeLanguage=CodeHighlightMode.automatic
+    @State private var undoRequest=0,redoRequest=0
+    @AppStorage("mono.editor.fontSize") private var editorFontSize:Double=14
+    @AppStorage("mono.editor.lineNumbers") private var editorLineNumbers=true
     private let formats=["zip","gz","bz2","tar.bz2","tar","tgz","tar.gz","xz","tar.xz","rar","7z"]
     private var first:PanelFile? {files.first}
     private var management:Bool {[.shares,.favorites,.recycle,.downloads].contains(kind)}
@@ -87,8 +91,20 @@ struct FileActionScreen: View {
         if !ready {if busy {ProgressView("读取文件…")}else {ContentUnavailableView {Label("无法读取文件",systemImage:"doc.badge.ellipsis")} actions:{Button("重试"){Task{await initial()}}}}}
         else {VStack(alignment:.leading) {
             Text(first?.path ?? "").font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(2).padding(.horizontal)
-            FileTextEditor(text:$content,fileName:first?.name ?? "",readOnly:readOnly,findRequest:findRequest)
-        }.toolbar {ToolbarItem(placement:.bottomBar) {Button("查找",systemImage:"magnifyingglass"){findRequest+=1}};ToolbarItem(placement:.bottomBar){Toggle("只读",isOn:$readOnly)}}
+            if codeLanguage.resolved(for:first?.name ?? "") != .plain && content.utf16.count>CodeSyntax.maximumUTF16{Text("长文件暂关闭语法着色，仍可编辑、查找与保存。").font(.caption).foregroundStyle(.secondary).padding(.horizontal)}
+            FileTextEditor(text:$content,fileName:first?.name ?? "",readOnly:readOnly,findRequest:findRequest,language:codeLanguage,showLineNumbers:editorLineNumbers,fontSize:editorFontSize,undoRequest:undoRequest,redoRequest:redoRequest)
+        }.toolbar {
+            ToolbarItem(placement:.bottomBar){Button("查找",systemImage:"magnifyingglass"){findRequest+=1}}
+            ToolbarItem(placement:.bottomBar){Toggle(isOn:$readOnly){Label("只读",systemImage:readOnly ? "lock.fill":"lock.open")}}
+            ToolbarItem(placement:.bottomBar){Menu{
+                Picker("语法高亮",selection:$codeLanguage){ForEach(CodeHighlightMode.allCases){m in Text(m.label).tag(m)}}
+                Picker("字体大小",selection:$editorFontSize){ForEach([12.0,14.0,16.0,18.0,20.0,22.0],id:\.self){size in Text("\(Int(size)) pt").tag(size)}}
+                Toggle("显示行号",isOn:$editorLineNumbers)
+                Divider()
+                Button("撤销",systemImage:"arrow.uturn.backward"){undoRequest+=1}.disabled(readOnly)
+                Button("重做",systemImage:"arrow.uturn.forward"){redoRequest+=1}.disabled(readOnly)
+            }label:{Image(systemName:"textformat.size").accessibilityLabel("编辑器选项")}}
+        }
         }
     }
     @ViewBuilder private var inputs:some View {

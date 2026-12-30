@@ -67,5 +67,30 @@ final class ServicesContractsTests: XCTestCase {
         let e=try RuntimeWire.pairs("VAR=a=b",keys:["key","value"]);XCTAssertEqual(e.first?["value"] as? String,"a=b")
         let m=try RuntimeWire.pairs("/volume:1|/app",keys:["source","target"],sep:"|");XCTAssertEqual(m.first?["source"] as? String,"/volume:1");XCTAssertThrowsError(try RuntimeWire.pairs("missing",keys:["key","value"]))
     }
+
+    func testRemotePathPickerRejectsWrongDirectoryAndFileShape() throws {
+        XCTAssertEqual(SvcPathWire.initial("/etc/nginx/cert.pem",mode:.files),"/etc/nginx")
+        XCTAssertEqual(SvcPathWire.initial("/srv/www",mode:.directories),"/srv/www")
+        XCTAssertEqual(SvcPathWire.initial("/srv/source",mode:.both),"/srv")
+        XCTAssertEqual(SvcPathWire.initial("/srv/../other",mode:.directories),"/")
+        let result=try SvcPathWire.listing(["path":"/srv/www","isDir":true,"items":[["path":"/srv/www/中文 和 空格.txt","name":"中文 和 空格.txt","isDir":false,"mode":"0644"]],"itemTotal":11],path:"/srv/www")
+        XCTAssertEqual(result.0.first?.path,"/srv/www/中文 和 空格.txt");XCTAssertEqual(result.0.first?.mode,"0644");XCTAssertEqual(result.1,11)
+        XCTAssertEqual(try SvcPathWire.listing(["path":"/empty","isDir":true,"items":NSNull()],path:"/empty").0.count,0)
+        XCTAssertThrowsError(try SvcPathWire.listing(["path":"/other","isDir":true],path:"/srv"))
+        XCTAssertThrowsError(try SvcPathWire.listing(["path":"/file","isDir":false,"items":[]],path:"/file"))
+        XCTAssertThrowsError(try SvcPathWire.listing(["unexpected":"data"],path:"/srv"))
+        XCTAssertThrowsError(try SvcPathWire.listing(["path":"/srv","isDir":true,"items":["malformed"]],path:"/srv"))
+        XCTAssertThrowsError(try SvcPathWire.listing(["path":"/srv","isDir":true,"items":[["path":"/other/secret","name":"secret"]]],path:"/srv"))
+    }
+    func testNativeMountRowsKeepSeparatorsUnicodeAndRejectInvalidPaths() throws {
+        let raw=SvcMountWire.initial([["source":"/srv/中文|source","target":"/data/目录"],["source":"/var/run/docker.sock","target":"/socket"]])
+        XCTAssertEqual(SvcMountWire.count(raw),2)
+        let mounts=try SvcMountWire.payload(raw)
+        XCTAssertEqual(mounts.first?["source"] as? String,"/srv/中文|source")
+        XCTAssertEqual(mounts[1]["target"] as? String,"/socket")
+        XCTAssertThrowsError(try SvcMountWire.encode([SvcMountRow(source:"relative",target:"/data")]))
+        XCTAssertThrowsError(try SvcMountWire.encode([SvcMountRow(source:"/srv/../escape",target:"/data")]))
+        XCTAssertThrowsError(try SvcMountWire.encode([SvcMountRow(source:"/srv",target:"")]))
+    }
     func testProviderFieldsAreDocumentedSchemas(){XCTAssertEqual(SSLWire.providerFields["CloudFlare"],["email","apiKey"]);XCTAssertEqual(SSLWire.providerFields["AliESA"],["accessKey","secretKey"]);XCTAssertEqual(SSLWire.providerFields.count,26)}
 }

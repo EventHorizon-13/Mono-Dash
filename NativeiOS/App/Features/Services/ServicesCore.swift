@@ -27,6 +27,7 @@ struct SvcProblem: LocalizedError {
 }
 enum SvcFieldKind {
     case text, secret, number, longText, toggle, choice([String]), choices([(String,String)])
+    case remotePath(PanelAPI,SvcPathMode), remoteMounts(PanelAPI), fixedText
     case lookup(target:String, load:([String:String]) async throws -> [(String,String)])
 }
 struct SvcField: Identifiable {
@@ -67,6 +68,15 @@ struct SvcEditor: View {
         let b=bind(f)
         switch f.kind {
         case .lookup(let target,let load): NavigationLink(f.title){SvcOptionLookup(title:f.title,load:{try await load(values)},choose:{values[target]=$0})}
+        case .fixedText: LabeledContent(f.title,value:b.wrappedValue)
+        case .remotePath(let api,let mode):
+            VStack(alignment:.leading,spacing:8){
+                Text(f.title).font(.caption).foregroundStyle(.secondary)
+                TextField(f.title,text:b).textInputAutocapitalization(.never).autocorrectionDisabled().font(.system(.body,design:.monospaced)).accessibilityIdentifier("svc.field."+f.id)
+                NavigationLink{SvcRemotePathPicker(api:api,mode:mode,value:b)}label:{Label("浏览服务器路径",systemImage:"folder")}.accessibilityIdentifier("svc.path."+f.id)
+            }
+        case .remoteMounts(let api):
+            NavigationLink{SvcRemoteMountsEditor(api:api,value:b)}label:{LabeledContent(f.title,value:SvcMountWire.count(b.wrappedValue).formatted())}
         case .toggle: Toggle(f.title,isOn:Binding(get:{b.wrappedValue=="true"},set:{b.wrappedValue=$0 ? "true":"false"}))
         case .choice(let a): Picker(f.title,selection:b){ ForEach(a,id:\.self){ Text($0).tag($0) } }
         case .choices(let a): Picker(f.title,selection:b){ ForEach(a.indices,id:\.self){ Text(a[$0].0).tag(a[$0].1) } }
@@ -81,7 +91,9 @@ struct SvcEditor: View {
         for f in fields {if let condition=f.visibleWhen,values[condition] != "true"{continue};let s=values[f.id] ?? ""
             if f.required && s.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {throw SvcProblem("请填写「\(f.title)」。")}
             switch f.kind {case .lookup:continue;case .number: if !s.isEmpty { guard let n=Int(s) else {throw SvcProblem("「\(f.title)」需要整数。")};result[f.id]=n}
-            case .toggle: result[f.id]=s=="true";default: result[f.id]=s }
+            case .toggle: result[f.id]=s=="true"
+            case .remotePath: result[f.id]=s.isEmpty ? "" : try FilePaths.absolute(s)
+            default: result[f.id]=s }
         };return result
     }
     var body:some View {

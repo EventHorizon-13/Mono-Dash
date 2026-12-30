@@ -27,12 +27,12 @@ struct SSLHome:View{
 struct SSLCertEditor:View{
     let api:PanelAPI,d:SvcData
     var body:some View{SvcFetch(load:{let acme=try await api.request("POST",WebWire.base+"/acme/search",body:["page":1,"pageSize":200]);let dns=try await api.request("POST",WebWire.base+"/dns/search",body:["page":1,"pageSize":200]);return ["acme":SvcValues.rows(acme),"dns":SvcValues.rows(dns)] as SvcData}){v in let opts=v as? SvcData ?? [:]
-        SvcEditor(d.isEmpty ? "申请证书":"证书设置",fields(opts)){v in var b=v;b["acmeAccountId"]=SvcValues.int(v["acmeAccountId"]);b["dnsAccountId"]=SvcValues.int(v["dnsAccountId"]);if let id=d["id"]{b["id"]=id};guard !SvcValues.text(b["primaryDomain"]).isEmpty else{throw SvcProblem("缺少主域名。")};if b["provider"] as? String=="dnsAccount",SvcValues.int(b["dnsAccountId"])==0{throw SvcProblem("请先选择 DNS 账户。")};_=try await api.request("POST",WebWire.base+(d.isEmpty ? "/ssl":"/ssl/update"),body:b)}
+        SvcEditor(d.isEmpty ? "申请证书":"证书设置",fields(opts)){v in var b=v;b["dir"]=v["dir"] ?? "";b["acmeAccountId"]=SvcValues.int(v["acmeAccountId"]);b["dnsAccountId"]=SvcValues.int(v["dnsAccountId"]);if let id=d["id"]{b["id"]=id};guard !SvcValues.text(b["primaryDomain"]).isEmpty else{throw SvcProblem("缺少主域名。")};if b["provider"] as? String=="dnsAccount",SvcValues.int(b["dnsAccountId"])==0{throw SvcProblem("请先选择 DNS 账户。")};_=try await api.request("POST",WebWire.base+(d.isEmpty ? "/ssl":"/ssl/update"),body:b)}
     }}
     func fields(_ opts:SvcData)->[SvcField]{
         let ac=WebWire.options(opts["acme"] as? [SvcData] ?? [],title:["email","name"]),dn=WebWire.options(opts["dns"] as? [SvcData] ?? [],title:["name","type"])
         func f(_ k:String,_ t:String,_ type:SvcFieldKind = .text,_ def:String="")->SvcField{WebWire.current(d,k,t,type,def)}
-        return [f("primaryDomain","主域名"),f("otherDomains","其他域名",.longText),f("provider","验证方式",.choice(["dnsAccount","dnsManual","http","selfSigned"]),"dnsManual"),f("acmeAccountId","ACME 账户",.choices([("无","0")]+ac),ac.first?.1 ?? "0"),f("dnsAccountId","DNS 账户",.choices([("无","0")]+dn),"0"),f("keyType","密钥类型",.choice(SSLWire.keys),"P256"),f("autoRenew","自动续期",.toggle),f("pushDir","签发后复制到目录",.toggle),f("dir","目标路径"),f("execShell","签发后执行脚本",.toggle),f("shell","服务器上的签发后脚本",.longText),f("pushNode","分发到节点",.toggle),f("nodes","目标节点"),f("isIP","IP 证书",.toggle),f("disableCNAME","禁用 CNAME",.toggle),f("skipDNS","跳过 DNS 检查",.toggle),f("nameserver1","DNS 服务器 1"),f("nameserver2","DNS 服务器 2"),f("description","备注")]
+        return [f("primaryDomain","主域名"),f("otherDomains","其他域名",.longText),f("provider","验证方式",.choice(["dnsAccount","dnsManual","http","selfSigned"]),"dnsManual"),f("acmeAccountId","ACME 账户",.choices([("无","0")]+ac),ac.first?.1 ?? "0"),f("dnsAccountId","DNS 账户",.choices([("无","0")]+dn),"0"),f("keyType","密钥类型",.choice(SSLWire.keys),"P256"),f("autoRenew","自动续期",.toggle),f("pushDir","签发后复制到目录",.toggle),SvcField("dir","目标路径",.remotePath(api,.directories),SvcValues.text(d["dir"]),true,when:"pushDir"),f("execShell","签发后执行脚本",.toggle),f("shell","服务器上的签发后脚本",.longText),f("pushNode","分发到节点",.toggle),f("nodes","目标节点"),f("isIP","IP 证书",.toggle),f("disableCNAME","禁用 CNAME",.toggle),f("skipDNS","跳过 DNS 检查",.toggle),f("nameserver1","DNS 服务器 1"),f("nameserver2","DNS 服务器 2"),f("description","备注")]
     }
 }
 struct SSLDetails:View{
@@ -68,7 +68,7 @@ struct SSLAccountDetails:View{
     let api:PanelAPI,kind:String,r:SvcData
     var body:some View{List{
         SvcFacts(r,[("name","名称"),("email","邮箱"),("type","类型"),("keyType","密钥类型"),("commonName","通用名"),("organization","组织"),("status","状态")])
-        if kind=="ca"{NavigationLink("签发证书"){SvcEditor("CA 签发",[SvcField("domains","域名",.longText,"",true),SvcField("keyType","密钥类型",.choice(SSLWire.keys),"P256"),SvcField("time","有效期",.number,"1",true),SvcField("unit","单位",.choice(["year","day"]),"year"),SvcField("description","备注"),SvcField("autoRenew","自动续期",.toggle),SvcField("pushDir","将证书写入目录",.toggle),SvcField("dir","目录"),SvcField("execShell","执行签发后脚本",.toggle),SvcField("shell","脚本",.longText)]){v in var b=v;b["id"]=SvcValues.int(r["id"]);_=try await api.request("POST",WebWire.base+"/ca/obtain",body:b)}}
+        if kind=="ca"{NavigationLink("签发证书"){SvcEditor("CA 签发",[SvcField("domains","域名",.longText,"",true),SvcField("keyType","密钥类型",.choice(SSLWire.keys),"P256"),SvcField("time","有效期",.number,"1",true),SvcField("unit","单位",.choice(["year","day"]),"year"),SvcField("description","备注"),SvcField("autoRenew","自动续期",.toggle),SvcField("pushDir","将证书写入目录",.toggle),SvcField("dir","目录",.remotePath(api,.directories),"",true,when:"pushDir"),SvcField("execShell","执行签发后脚本",.toggle),SvcField("shell","脚本",.longText)]){v in var b=v;b["dir"]=v["dir"] ?? "";b["id"]=SvcValues.int(r["id"]);_=try await api.request("POST",WebWire.base+"/ca/obtain",body:b)}}
             SSLSaveArchive(api:api,id:SvcValues.int(r["id"]),ca:true)
         }else{NavigationLink("编辑账户"){SSLAccountEditor(api:api,kind:kind,provider:SvcValues.text(r["type"]),r:r)}}
         SvcAction("删除账户",detail:SvcValues.first(r,["name","email"]),destructive:true){_=try await api.request("POST",WebWire.base+"/\(kind)/del",body:["id":SvcValues.int(r["id"])])}
@@ -77,7 +77,7 @@ struct SSLAccountDetails:View{
 struct SSLUpload:View{
     let api:PanelAPI,mode:String
     var replacing:Int?=nil
-    var body:some View{SvcEditor("导入证书",mode=="paste" ? [SvcField("certificate","证书 PEM",.longText,"",true),SvcField("privateKey","私钥 PEM",.secret,"",true),SvcField("description","备注")]:[SvcField("certificatePath","面板上的证书路径",.text,"",true),SvcField("privateKeyPath","面板上的私钥路径",.text,"",true),SvcField("description","备注")]){v in var b=v;b["type"]=mode;if let replacing{b["websiteSSLId"]=replacing};_=try await api.request("POST",WebWire.base+"/ssl/upload",body:b)}}
+    var body:some View{SvcEditor("导入证书",mode=="paste" ? [SvcField("certificate","证书 PEM",.longText,"",true),SvcField("privateKey","私钥 PEM",.secret,"",true),SvcField("description","备注")]:[SvcField("certificatePath","面板上的证书路径",.remotePath(api,.files),"",true),SvcField("privateKeyPath","面板上的私钥路径",.remotePath(api,.files),"",true),SvcField("description","备注")]){v in var b=v;b["type"]=mode;if let replacing{b["websiteSSLId"]=replacing};_=try await api.request("POST",WebWire.base+"/ssl/upload",body:b)}}
 }
 struct SSLImportFiles:View{
     let api:PanelAPI

@@ -19,9 +19,12 @@ struct ProfileShortcuts: View {
         LazyVGrid(columns:columns, alignment:.leading, spacing:4) {
             ForEach(ProfileShortcut.allCases) { item in
                 Button { open(item) } label: {
-                    HStack(spacing:4) {
-                        Image(systemName:item.symbol)
-                        Text(snapshot.counts[item].map(String.init) ?? "—").monospacedDigit()
+                    VStack(spacing:2) {
+                        HStack(spacing:4) {
+                            Image(systemName:item.symbol)
+                            Text(snapshot.counts[item].map(String.init) ?? "—").monospacedDigit()
+                        }
+                        Text(item.title).font(.caption2)
                     }
                     .font(.subheadline).frame(maxWidth:.infinity, minHeight:44)
                     .contentShape(Rectangle())

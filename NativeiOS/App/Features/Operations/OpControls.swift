@@ -26,6 +26,9 @@ enum OpKind {
   case pick([String])
   case options(String)
   case objects([OpPart])
+  case serverPath(PanelAPI, folders: Bool)
+  case serverPaths(PanelAPI)
+  case dockerfile(PanelAPI, sourceKey: String)
 }
 struct OpField: Identifiable {
   let id: String, title: String, kind: OpKind, required: Bool, note: String
@@ -107,14 +110,54 @@ struct OpForm: View {
       Text(summary.isEmpty ? "操作将作用于当前选中的服务器。" : summary)
     }
   }
+  private func fieldKey(_ f: OpField) -> String {
+    if case .dockerfile(_, let sourceKey) = f.kind, opText(values, sourceKey) == "path" {
+      return "__" + f.id + "ServerFile"
+    }
+    return f.id
+  }
   private func bind(_ f: OpField) -> Binding<String> {
     Binding(
       get: {
-        if case .lines = f.kind, let a = values[f.id] as? [String] {
-          return a.joined(separator: "\n")
+        let key = fieldKey(f)
+        switch f.kind {
+        case .lines, .serverPaths:
+          if let a = values[key] as? [String] { return a.joined(separator: "\n") }
+        default: break
         }
-        return opText(values, f.id)
-      }, set: { values[f.id] = $0 })
+        return opString(values[key])
+      }, set: { values[fieldKey(f)] = $0 })
+  }
+  @ViewBuilder private func remoteField(_ title: String, value: Binding<String>, api: PanelAPI, folders: Bool) -> some View {
+    VStack(alignment: .leading, spacing: 12) {
+      TextField(title, text: value).textInputAutocapitalization(.never).autocorrectionDisabled()
+      NavigationLink {
+        if folders { OpDirectoryBrowser(api: api, value: value) }
+        else { SysRemotePathPicker(api: api, foldersOnly: false, multi: false, value: value) }
+      } label: {
+        Label(folders ? "浏览服务器目录" : "浏览服务器文件", systemImage: "folder")
+      }
+    }
+  }
+  @ViewBuilder private func multiRemoteField(_ title: String, value: Binding<String>, api: PanelAPI) -> some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Text(title).font(.subheadline)
+      TextEditor(text: value).font(.system(.body, design: .monospaced)).frame(minHeight: 90)
+        .autocorrectionDisabled().textInputAutocapitalization(.never)
+      NavigationLink {
+        SysRemotePathPicker(api: api, foldersOnly: false, multi: true, value: Binding(
+          get: { OpServerPathSelection.pickerValue(value.wrappedValue) },
+          set: { value.wrappedValue = OpServerPathSelection.applyingPicker($0, to: value.wrappedValue) }
+        ))
+      } label: { Label("批量选择服务器文件", systemImage: "checklist") }
+      NavigationLink {
+        SysRemotePathPicker(api: api, foldersOnly: false, multi: false, value: Binding(
+          get: { "" },
+          set: { value.wrappedValue = OpServerPathSelection.adding($0, to: value.wrappedValue) }
+        ))
+      } label: { Label("追加单个服务器文件", systemImage: "doc.badge.plus") }
+      Text("也可手动输入完整路径，每行一项。文件名中有逗号时用“追加单个文件”。").font(.caption).foregroundStyle(.secondary)
+    }
   }
   @ViewBuilder private func field(_ f: OpField) -> some View {
     switch f.kind {
@@ -183,6 +226,20 @@ struct OpForm: View {
       }
     case .text:
       TextField(f.title, text: bind(f)).autocorrectionDisabled().textInputAutocapitalization(.never)
+    case .serverPath(let api, let folders):
+      remoteField(f.title, value: bind(f), api: api, folders: folders)
+    case .serverPaths(let api):
+      multiRemoteField(f.title, value: bind(f), api: api)
+    case .dockerfile(let api, let sourceKey):
+      if opText(values, sourceKey) == "path" {
+        remoteField("Dockerfile 服务器路径", value: bind(f), api: api, folders: false)
+      } else {
+        VStack(alignment: .leading) {
+          Text("Dockerfile 内容").font(.subheadline)
+          TextEditor(text: bind(f)).font(.system(.body, design: .monospaced)).frame(minHeight: 160)
+            .autocorrectionDisabled().textInputAutocapitalization(.never)
+        }
+      }
     }
   }
   private func payload() throws -> OpMap {
@@ -208,6 +265,15 @@ struct OpForm: View {
         d[f.id] = s.components(separatedBy: .newlines).map {
           $0.trimmingCharacters(in: .whitespaces)
         }.filter { !$0.isEmpty }
+      case .serverPath:
+        d[f.id] = try FilePaths.absolute(s)
+      case .serverPaths:
+        let paths = try OpServerPathSelection.lines(s).map { try FilePaths.absolute($0) }
+        try opNeed(!paths.isEmpty, "请选择至少一个服务器文件。")
+        d[f.id] = OpServerPathSelection.unique(paths)
+      case .dockerfile(_, let sourceKey):
+        if opText(values, sourceKey) == "path" { d[f.id] = try FilePaths.absolute(s) }
+        else { d[f.id] = s }
       case .toggle: d[f.id] = opBool(values, f.id)
       case .pick(let choices): d[f.id] = s.isEmpty ? choices.first ?? "" : s
       default: d[f.id] = s
@@ -244,6 +310,18 @@ struct OpForm: View {
     } catch { self.error = error.localizedDescription }
   }
 }
+private struct OpDirectoryBrowser: View {
+  let api: PanelAPI
+  @Binding var value: String
+  @Environment(\.dismiss) private var dismiss
+  var body: some View {
+    NativeDirectoryPicker(desk: FileDesk(api: api), initial: value.isEmpty ? "/" : value) { path in
+      value = path
+      dismiss()
+    }
+  }
+}
+
 struct OpAction: View {
   let title: String, summary: String
   let send: OpLoad
@@ -283,17 +361,30 @@ struct OpReader<Content: View>: View {
     } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
   }
 }
+private struct OpRecordEntry: Identifiable {
+  let id: String
+  let index: Int
+  let row: OpMap
+}
 struct OpRecords<Detail: View, Tools: View>: View {
   let batch: (([OpMap]) -> AnyView)?
-  @State private var selecting = false, selected = Set<Int>()
+  let refreshInterval: Int?
+  let stableIdentity: ((OpMap) -> String)?
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var selecting = false, selected = Set<Int>(), visible = false
+  @State private var gate = OpRecordRefreshGate()
+  @State private var activeFetch: Task<Any, Error>?
+  @State private var pollNotice = ""
   let title: String, load: (Int, String) async throws -> Any, label: (OpMap) -> String,
     subtitle: (OpMap) -> String, detail: (OpMap) -> Detail, tools: () -> Tools
   @State private var page = 1, search = "", applied = "", rows: [OpMap] = [], total = 0, err = "",
-    busy = true, serial = 0, notices: [String] = []
+    busy = true, notices: [String] = []
   init(
     _ title: String, load: @escaping (Int, String) async throws -> Any,
     label: @escaping (OpMap) -> String, subtitle: @escaping (OpMap) -> String = { _ in "" },
-    batch: (([OpMap]) -> AnyView)? = nil, @ViewBuilder tools: @escaping () -> Tools,
+    batch: (([OpMap]) -> AnyView)? = nil, refreshInterval: Int? = nil,
+    stableIdentity: ((OpMap) -> String)? = nil,
+    @ViewBuilder tools: @escaping () -> Tools,
     @ViewBuilder detail: @escaping (OpMap) -> Detail
   ) {
     self.title = title
@@ -301,6 +392,8 @@ struct OpRecords<Detail: View, Tools: View>: View {
     self.label = label
     self.subtitle = subtitle
     self.batch = batch
+    self.refreshInterval = refreshInterval
+    self.stableIdentity = stableIdentity
     self.tools = tools
     self.detail = detail
   }
@@ -316,13 +409,18 @@ struct OpRecords<Detail: View, Tools: View>: View {
       }
       Section {
         if busy { ProgressView() }
+        if !pollNotice.isEmpty {
+          Label(pollNotice, systemImage: "exclamationmark.triangle")
+            .font(.caption).foregroundStyle(.secondary)
+        }
         if !err.isEmpty {
           Text(err).foregroundStyle(.red)
           Button("重试") { Task { await refresh() } }
         }
         if !busy && rows.isEmpty && err.isEmpty { ContentUnavailableView.search(text: applied) }
-        ForEach(rows.indices, id: \.self) { i in
-          let row = rows[i]
+        ForEach(entries) { item in
+          let i = item.index
+          let row = item.row
           if selecting {
             Button {
               if !selected.insert(i).inserted { selected.remove(i) }
@@ -376,7 +474,25 @@ struct OpRecords<Detail: View, Tools: View>: View {
         }
       }
     }
-    .task(id: "\(page):\(applied)") { await refresh() }.refreshable { await refresh() }
+    .onAppear { visible = true }
+    .onDisappear {
+      visible = false
+      stopFetch()
+    }
+    .onChange(of: scenePhase) { _, phase in
+      if phase != .active { stopFetch() }
+    }
+    .task(id: scope) { await watch() }
+    .refreshable { await refresh() }
+  }
+  private var entries: [OpRecordEntry] {
+    var seen = Set<String>()
+    return rows.enumerated().map { index, row in
+      let key = stableIdentity?(row) ?? ""
+      let rawID = "row:" + key
+      let id = key.isEmpty || !seen.insert(rawID).inserted ? "index:" + String(index) : rawID
+      return OpRecordEntry(id: id, index: index, row: row)
+    }
   }
   @ViewBuilder private func rowLabel(_ row: OpMap) -> some View {
     VStack(alignment: .leading, spacing: 3) {
@@ -385,18 +501,56 @@ struct OpRecords<Detail: View, Tools: View>: View {
       if !s.isEmpty { Text(s).font(.caption).foregroundStyle(.secondary) }
     }
   }
-  @MainActor private func refresh() async {
-    selected = []
-    selecting = false
-    serial += 1
-    let n = serial
-    busy = true
-    err = ""
+  private var scope: OpRecordScope {
+    OpRecordScope(page: page, query: applied, foreground: visible && scenePhase == .active)
+  }
+  @MainActor private func stopFetch() {
+    activeFetch?.cancel()
+    activeFetch = nil
+    gate.invalidate()
+    busy = false
+  }
+  @MainActor private func watch() async {
+    guard scope.foreground, !Task.isCancelled else { return }
+    await refresh()
+    guard let refreshInterval, refreshInterval > 0 else { return }
+    while !Task.isCancelled {
+      do { try await Task.sleep(for: .seconds(refreshInterval)) } catch { break }
+      guard scope.foreground, !Task.isCancelled else { break }
+      if !selecting { await refresh(quiet: true) }
+    }
+  }
+  @MainActor private func refresh(quiet: Bool = false) async {
+    let captured = scope
+    guard !Task.isCancelled, let token = gate.begin(captured, quiet: quiet) else { return }
+    // An explicit user load replaces a quiet poll. Cancelling the Task also
+    // cancels URLSession's async request; the token guards late responses.
+    activeFetch?.cancel()
+    if !quiet {
+      selected = []
+      selecting = false
+      busy = true
+      err = ""
+      pollNotice = ""
+    }
+    let request = Task { try await load(captured.page, captured.query) }
+    activeFetch = request
+    defer {
+      if gate.active == token {
+        gate.finish(token)
+        activeFetch = nil
+        busy = false
+      }
+    }
     do {
-      let x = try await load(page, applied)
+      let x = try await withTaskCancellationHandler {
+        try await request.value
+      } onCancel: { request.cancel() }
       let items = try opItems(x)
       try Task.checkCancellation()
-      guard n == serial else { return }
+      guard gate.accepts(token, in: scope), !(quiet && selecting) else { return }
+      err = ""
+      pollNotice = ""
       notices = OpFirewallData.noticeCodes(opMap(x)["notices"]).map { notice in
         [
           "family_unavailable": "部分协议族不可用",
@@ -418,13 +572,15 @@ struct OpRecords<Detail: View, Tools: View>: View {
         rows = items
         total = opNumber(opMap(x), "total")
       }
-      busy = false
     } catch {
-      if !Task.isCancelled && n == serial {
-        rows = []
-        total = 0
-        busy = false
-        err = error.localizedDescription
+      if !Task.isCancelled, gate.accepts(token, in: scope) {
+        if quiet {
+          pollNotice = "自动刷新暂时失败，保留上次结果：" + error.localizedDescription
+        } else {
+          rows = []
+          total = 0
+          err = error.localizedDescription
+        }
       }
     }
   }

@@ -305,3 +305,68 @@ enum OpFirewallData {
     return (raw as? [String] ?? []).filter { !$0.isEmpty }
   }
 }
+
+
+// One generation per accepted load; an older response can never affect a
+// different page, filter, or offscreen view. Quiet polling never displaces
+// a request already in progress for the current scope.
+struct OpRecordScope: Hashable {
+  let page: Int
+  let query: String
+  let foreground: Bool
+}
+struct OpRecordToken: Equatable {
+  let generation: UInt64
+  let scope: OpRecordScope
+}
+struct OpRecordRefreshGate {
+  private var generation: UInt64 = 0
+  private(set) var active: OpRecordToken?
+
+  mutating func begin(_ scope: OpRecordScope, quiet: Bool) -> OpRecordToken? {
+    guard scope.foreground else { return nil }
+    if quiet, let active, active.scope == scope { return nil }
+    generation &+= 1
+    let token = OpRecordToken(generation: generation, scope: scope)
+    active = token
+    return token
+  }
+  func accepts(_ token: OpRecordToken, in scope: OpRecordScope) -> Bool {
+    active == token && token.scope == scope && scope.foreground
+  }
+  mutating func finish(_ token: OpRecordToken) {
+    if active == token { active = nil }
+  }
+  mutating func invalidate() {
+    generation &+= 1
+    active = nil
+  }
+}
+
+// The shared multi-file picker uses a comma-separated binding. Keep paths
+// containing commas in the manual/individual-file list rather than splitting
+// them into invalid names or discarding them when the multi-picker is used.
+enum OpServerPathSelection {
+  static func lines(_ text: String) -> [String] {
+    unique(text.components(separatedBy: .newlines).filter {
+      !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    })
+  }
+  static func unique(_ items: [String]) -> [String] {
+    var seen = Set<String>()
+    return items.filter { seen.insert($0).inserted }
+  }
+  static func pickerValue(_ text: String) -> String {
+    lines(text).filter { !$0.contains(",") }.joined(separator: ",")
+  }
+  static func applyingPicker(_ selected: String, to text: String) -> String {
+    let choices = Set(selected.split(separator: ",").map(String.init))
+    let old = lines(text)
+    let kept = old.filter { $0.contains(",") || choices.contains($0) }
+    return unique(kept + selected.split(separator: ",").map(String.init)).joined(separator: "\n")
+  }
+  static func adding(_ value: String, to text: String) -> String {
+    guard !value.isEmpty, !value.contains(where: { $0.isNewline }) else { return text }
+    return unique(lines(text) + [value]).joined(separator: "\n")
+  }
+}

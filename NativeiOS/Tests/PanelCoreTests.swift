@@ -41,6 +41,13 @@ final class PanelCoreTests:XCTestCase {
         FixtureProtocol.route={_ in (200,["unexpected":"payload"])}
         do{_=try await api.request("GET","/api/v2/status");XCTFail("must reject an unrecognised response")}catch PanelAPIError.invalidResponse{}
     }
+    func testAppBundleShipsBothNativeLocalizations() throws {
+        for tag in ["en","zh-Hans"] {
+            let path = try XCTUnwrap(Bundle.main.path(forResource:tag,ofType:"lproj"))
+            let localized = try XCTUnwrap(Bundle(path:path))
+            XCTAssertEqual(localized.localizedString(forKey:"API 密钥",value:nil,table:nil), tag == "en" ? "API Key":"API 密钥")
+        }
+    }
     func testRemoteMemoFallbackIsOnlyForMissingRoute() async throws {
         let api=client()
         var fallback=""

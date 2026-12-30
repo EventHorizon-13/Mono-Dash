@@ -2,8 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export HOMEBREW_NO_AUTO_UPDATE=1
-if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
-xcodegen --version
+stage=${1:-all}
 XCODE_PATH=$(python3 - <<'PY'
 import glob, subprocess
 options=[]
@@ -18,15 +17,13 @@ print(max(options)[1]+'/Contents/Developer')
 PY
 )
 export DEVELOPER_DIR="$XCODE_PATH"
-xcodebuild -version; xcodebuild -showsdks
-bash Tools/portable.sh
-xcodegen generate --spec project.yml
 common=(-project MonoNative.xcodeproj -scheme MonoNative -derivedDataPath "$PWD/out/dd")
 mkdir -p out
-python3 Tools/panel_fixture.py >out/fixture.log 2>&1 & FIXTURE=$!
-trap 'kill "$FIXTURE" 2>/dev/null || true' EXIT
-for i in $(seq 1 40); do if curl -fsS http://127.0.0.1:18437/health >/dev/null; then break; fi; sleep 0.25; done
-curl -fsS http://127.0.0.1:18437/health
+prepare() {
+if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
+xcodegen --version; xcodebuild -version; xcodebuild -showsdks
+bash Tools/portable.sh
+xcodegen generate --spec project.yml
 SIM=$(python3 - <<'PY'
 import json,subprocess
 def read(args):return json.loads(subprocess.check_output(['xcrun','simctl','list']+args+['--json']))
@@ -40,11 +37,37 @@ else:
  print(subprocess.check_output(['xcrun','simctl','create','Mono-26',typ,rt],text=True).strip())
 PY
 )
+
+printf '%s\n' "$SIM" >out/simulator.udid
+# Let the real simulator boot while SwiftPM and native targets build.
 xcrun simctl boot "$SIM" || true
-xcrun simctl bootstatus "$SIM" -b
-xcodebuild "${common[@]}" -destination "platform=iOS Simulator,id=$SIM" -parallel-testing-enabled NO -resultBundlePath "$PWD/out/NativeTests.xcresult" test | tee out/tests.log
-# Preserve UI evidence as individual reviewable images as well as the full result bundle.
-xcrun xcresulttool export attachments --path "$PWD/out/NativeTests.xcresult" --output-path "$PWD/out/screens" || true
+}
+sim_id() {
+  if [[ ! -s out/simulator.udid ]]; then echo "Missing prepared simulator ID" >&2; return 1; fi
+  cat out/simulator.udid
+}
+compile_tests() {
+  local sim; sim=$(sim_id)
+  xcodebuild "${common[@]}" -destination "platform=iOS Simulator,id=$sim" -parallel-testing-enabled NO build-for-testing | tee out/compile.log
+}
+run_tests() {
+  local sim; sim=$(sim_id)
+  xcrun simctl bootstatus "$sim" -b
+python3 Tools/panel_fixture.py >out/fixture.log 2>&1 & FIXTURE=$!
+trap 'kill "$FIXTURE" 2>/dev/null || true' EXIT
+for i in $(seq 1 40); do if curl -fsS http://127.0.0.1:18437/health >/dev/null; then break; fi; sleep 0.25; done
+curl -fsS http://127.0.0.1:18437/health
+
+  xcodebuild "${common[@]}" -destination "platform=iOS Simulator,id=$sim" -parallel-testing-enabled NO -resultBundlePath "$PWD/out/NativeTests.xcresult" test-without-building | tee out/tests.log
+  kill "$FIXTURE" 2>/dev/null || true
+  trap - EXIT
+}
+export_evidence() {
+  if [[ -d out/NativeTests.xcresult ]]; then
+    xcrun xcresulttool export attachments --path "$PWD/out/NativeTests.xcresult" --output-path "$PWD/out/screens" || true
+  fi
+}
+package_device() {
 xcodebuild "${common[@]}" -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build | tee out/device.log
 mkdir -p out/Payload
 ditto out/dd/Build/Products/Release-iphoneos/MonoNative.app out/Payload/MonoNative.app
@@ -68,3 +91,14 @@ for license in ('MonoDash-GPL.txt','RevenueCat-MIT.txt','SwiftTerm-LICENSE.txt')
 print('Verified device architecture (arm64), iOS 26 minimum, native target and bundled licenses.')
 PY_VERIFY_APP
 (cd out && /usr/bin/zip -qry MonoDash-iOS26-unsigned.ipa Payload && shasum -a 256 MonoDash-iOS26-unsigned.ipa > SHA256.txt)
+
+}
+case "$stage" in
+  prepare) prepare ;;
+  compile) compile_tests ;;
+  test) run_tests ;;
+  evidence) export_evidence ;;
+  device) package_device ;;
+  all) prepare; compile_tests; run_tests; export_evidence; package_device ;;
+  *) echo "Usage: $0 [prepare|compile|test|evidence|device|all]" >&2; exit 64 ;;
+esac

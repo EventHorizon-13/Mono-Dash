@@ -80,6 +80,7 @@ struct OpContainerList: View {
         let metrics = stats.isEmpty ? "" : " · CPU " + opText(stats, "cpuPercent", "—") + "% · " + opBytes(stats["memoryUsage"])
         return opText(r, "state") + " · " + opText(r, "imageName") + metrics
       },
+      refreshInterval: 5, stableIdentity: { opText($0, "containerID") },
       tools: {
         Section {
           Picker("状态", selection: $state) {

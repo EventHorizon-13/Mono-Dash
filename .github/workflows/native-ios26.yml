@@ -26,8 +26,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
-      - name: Native tests on iPhone simulator and unsigned arm64 build
-        run: bash NativeiOS/Tools/ci.sh
+      - name: Select Xcode 26 and prepare iPhone simulator
+        run: bash NativeiOS/Tools/ci.sh prepare
+      - name: Compile SwiftUI app, widget and XCTest bundles with iOS 26 SDK
+        run: bash NativeiOS/Tools/ci.sh compile
+      - name: Run native iPhone UI and unit tests against isolated loopback panel
+        run: bash NativeiOS/Tools/ci.sh test
+      - name: Extract actual simulator screenshots from XCResult
+        if: always()
+        run: bash NativeiOS/Tools/ci.sh evidence
+      - name: Build and validate unsigned arm64 iPhone package
+        run: bash NativeiOS/Tools/ci.sh device
       - name: Simulator results and logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -35,6 +44,7 @@ jobs:
           name: ios26-test-evidence
           path: |
             NativeiOS/out/NativeTests.xcresult
+            NativeiOS/out/compile.log
             NativeiOS/out/tests.log
             NativeiOS/out/device.log
             NativeiOS/out/native-linkage.txt

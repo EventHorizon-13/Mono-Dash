@@ -91,6 +91,32 @@ final class OperationsTests: XCTestCase {
     } catch is OpError {}
     XCTAssertEqual(paths, ["/api/v2/hosts/firewall/settings", "/api/v2/hosts/firewall/rules"])
   }
+  func testContainerRefreshCannotApplyLateOrHiddenReplies() throws {
+    let visible = OpRecordScope(page: 1, query: "", foreground: true)
+    let hidden = OpRecordScope(page: 1, query: "", foreground: false)
+    let search = OpRecordScope(page: 1, query: "new", foreground: true)
+    var gate = OpRecordRefreshGate()
+    XCTAssertNil(gate.begin(hidden, quiet: false))
+    let poll = try XCTUnwrap(gate.begin(visible, quiet: true))
+    XCTAssertNil(gate.begin(visible, quiet: true))
+    XCTAssertFalse(gate.accepts(poll, in: search))
+    let manual = try XCTUnwrap(gate.begin(visible, quiet: false))
+    XCTAssertFalse(gate.accepts(poll, in: visible))
+    gate.finish(poll)
+    XCTAssertEqual(gate.active, manual)
+    gate.invalidate()
+    XCTAssertFalse(gate.accepts(manual, in: visible))
+    XCTAssertNotEqual(try XCTUnwrap(gate.begin(visible, quiet: false)), manual)
+  }
+  func testImageMultiPickerRetainsCommaPathsAndSpaces() throws {
+    let original = "/server/has,comma.tar\n/server/space separated.tar"
+    XCTAssertEqual(OpServerPathSelection.pickerValue(original), "/server/space separated.tar")
+    XCTAssertEqual(OpServerPathSelection.applyingPicker("/server/new.tar", to: original),
+      "/server/has,comma.tar\n/server/new.tar")
+    let added = OpServerPathSelection.adding("/server/new,archive.tar", to: original)
+    XCTAssertEqual(try OpServerPathSelection.lines(added).map { try FilePaths.absolute($0) },
+      ["/server/has,comma.tar", "/server/space separated.tar", "/server/new,archive.tar"])
+  }
   func testJobLogCompatibilityFallsBackOnlyOnMissingPath() async throws {
     let api = api()
     var paths = [String]()

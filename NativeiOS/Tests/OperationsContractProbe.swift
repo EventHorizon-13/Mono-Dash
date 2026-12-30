@@ -116,6 +116,40 @@
       check(OpFirewallData.noticeCodes(["runtime_permanent_mismatch"]) == ["runtime_permanent_mismatch"], "legacy string notices")
       check(OpFirewallData.serviceActions(["name":"nftables", "isActive":true, "pingStatus":"None"], unified:true).isEmpty, "direct unified lifecycle uses rules chains")
       check(OpFirewallData.serviceActions(["name":"ufw", "isActive":false, "pingStatus":"None"], unified:true).map { $0.1 } == ["start"], "only available start for inactive firewall")
+
+      let pageOne = OpRecordScope(page: 1, query: "", foreground: true)
+      let pageTwo = OpRecordScope(page: 2, query: "", foreground: true)
+      let searched = OpRecordScope(page: 2, query: "worker", foreground: true)
+      let background = OpRecordScope(page: 1, query: "", foreground: false)
+      var gate = OpRecordRefreshGate()
+      check(gate.begin(background, quiet: false) == nil, "background may not start")
+      let initial = gate.begin(pageOne, quiet: false)!
+      check(gate.accepts(initial, in: pageOne), "initial foreground load accepted")
+      check(gate.begin(pageOne, quiet: true) == nil, "poll does not replace active load")
+      check(!gate.accepts(initial, in: pageTwo), "page changed invalidates old reply")
+      let nextPage = gate.begin(pageTwo, quiet: false)!
+      check(!gate.accepts(initial, in: pageOne), "late generation rejected")
+      check(gate.accepts(nextPage, in: pageTwo), "new page accepted")
+      gate.finish(initial)
+      check(gate.active == nextPage, "late finish does not clear new request")
+      check(!gate.accepts(nextPage, in: searched), "late query reply rejected")
+      gate.finish(nextPage)
+      let poll = gate.begin(pageTwo, quiet: true)!
+      let explicit = gate.begin(pageTwo, quiet: false)!
+      check(!gate.accepts(poll, in: pageTwo), "manual refresh supersedes poll")
+      check(!gate.accepts(explicit, in: background), "inactive scene rejects completion")
+      gate.invalidate()
+      check(!gate.accepts(explicit, in: pageTwo) && gate.active == nil, "hidden scene invalidates pending response")
+      let reopened = gate.begin(pageTwo, quiet: false)!
+      check(reopened != explicit && gate.accepts(reopened, in: pageTwo), "reopen uses fresh generation")
+      let importPaths = "/images/first.tar\n/images/has,comma.tar\n/images/has space.tar\n/images/first.tar\n"
+      check(OpServerPathSelection.lines(importPaths) == ["/images/first.tar","/images/has,comma.tar","/images/has space.tar"], "manual archive list deduplicated without losing comma or spaces")
+      check(OpServerPathSelection.pickerValue(importPaths) == "/images/first.tar,/images/has space.tar", "shared multi-picker avoids ambiguous comma paths")
+      check(OpServerPathSelection.applyingPicker("/images/has space.tar,/images/next.tar", to: importPaths) == "/images/has,comma.tar\n/images/has space.tar\n/images/next.tar", "deselect normal path while preserving manual comma path")
+      check(OpServerPathSelection.applyingPicker("", to: importPaths) == "/images/has,comma.tar", "clear picker values only")
+      check(OpServerPathSelection.adding("/images/another,comma.tar", to: importPaths).hasSuffix("/images/another,comma.tar"), "single-file picker adds comma path")
+      check(OpServerPathSelection.adding("/images/first.tar", to: importPaths).split(separator:"\n").count == 3, "single-file duplicate ignored")
+      check(OpServerPathSelection.adding("bad\npath", to: importPaths) == importPaths, "newline path cannot enter multiline archive list")
       print("PASS: \(checks) operations contract checks (real Swift, no live server)")
     }
   }
