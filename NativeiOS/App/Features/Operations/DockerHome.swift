@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import SwiftUI
+import Foundation
+import Charts
+
+func opDocker(_ api:PanelAPI,_ path:String,_ body:OpMap)async throws->Any {try await opPost(api,"containers/"+path,body)}
+func opJob(_ api:PanelAPI,_ path:String,_ body:OpMap)async throws->Any {var b=body;let id=opTid();b["taskID"]=id;_ = try await opPost(api,path,b);return OpJobReceipt(api:api,id:id)}
+struct ContainersHome:View {
+    let api:PanelAPI
+    var body:some View {OpReader("容器",load:{try await opGet(api,"containers/docker/status")}){v in
+        let docker=opMap(v)
+        Section("Docker"){LabeledContent("服务",value:opBool(docker,"isActive") ? "运行中" : (opBool(docker,"isExist") ? "未运行" : "未安装"));NavigationLink("引擎设置"){OpEngine(api:api)}}
+        if opBool(docker,"isActive"){Section("工作负载"){NavigationLink {OpContainerList(api:api)}label:{Label("容器",systemImage:"shippingbox")};NavigationLink {OpComposeList(api:api)}label:{Label("编排",systemImage:"square.3.layers.3d")};NavigationLink {OpTemplateList(api:api)}label:{Label("编排模板",systemImage:"list.bullet.rectangle")}}
+        Section("资源"){NavigationLink {OpImages(api:api)}label:{Label("镜像",systemImage:"square.stack.3d.up")};NavigationLink("镜像仓库"){OpRepos(api:api)};NavigationLink("网络"){OpNetworks(api:api)};NavigationLink("存储卷"){OpVolumes(api:api)};NavigationLink("用量与回收"){OpDockerUsage(api:api)}}}
+    }}
+}
+struct OpContainerList:View {
+    let api:PanelAPI
+    @State private var state="all",hideApps=false
+    var body:some View{OpRecords("容器列表",load:{page,q in try await opDocker(api,"search",["page":page,"pageSize":30,"name":q,"state":state,"filters":"","orderBy":"createdAt","order":"null","excludeAppStore":hideApps])},label:{opText($0,"name")},subtitle:{opText($0,"state")+" · "+opText($0,"imageName")},tools:{Section{Picker("状态",selection:$state){ForEach(["all","running","exited","paused","restarting","created","dead"],id:\.self){Text($0).tag($0)}};Toggle("隐藏应用商店容器",isOn:$hideApps)}}){r in OpContainerDetail(api:api,r:r)}.id(state+String(hideApps))}
+}
+struct OpContainerDetail:View {
+    let api:PanelAPI,r:OpMap
+    var name:String{opText(r,"name")};var id:String{opText(r,"containerID")};var state:String{opText(r,"state")}
+    var body:some View{List {
+        Section("信息"){OpFacts(r,[("imageName","镜像"),("state","状态"),("runTime","运行时间"),("ports","端口"),("network","网络"),("containerID","容器 ID"),("appName","关联应用"),("description","说明")])}
+        Section("查看"){NavigationLink("运行日志"){OpDockerLog(api:api,name:name,composePath:nil)};if !id.isEmpty{NavigationLink("资源监控"){OpContainerMonitor(api:api,id:id)};NavigationLink("终端"){OpExec(api:api,id:id)}};NavigationLink("备份和恢复"){OpContainerBackups(api:api,name:name)}}
+        Section("管理"){if !opBool(r,"isFromApp") && !opBool(r,"isFromCompose"){NavigationLink("编辑容器"){OpContainerEdit(api:api,name:name)}}
+        NavigationLink("升级镜像"){OpForm("升级镜像",fields:[OpField("image","镜像",.text,true),OpField("forcePull","强制拉取",.toggle)],initial:["image":opText(r,"imageName")],summary:name){v in try await opJob(api,"containers/upgrade",v.merging(["names":[name]]){_,n in n})}}
+        NavigationLink("提交为镜像"){OpForm("提交为镜像",fields:[OpField("newImageName","新镜像名称",.text,true),OpField("comment","提交说明"),OpField("author","作者"),OpField("pause","提交期间暂停",.toggle)],initial:["pause":true],summary:name){v in try await opJob(api,"containers/commit",v.merging(["containerID":id,"containerName":name]){_,n in n})}}
+        ForEach(actions,id:\.0){entry in OpAction(entry.1,name){try await opJob(api,"containers/operate",["names":[name],"operation":entry.0])}}
+        }
+    }.navigationTitle(name)}
+    var actions:[(String,String)] {switch state {case "running":return [("pause","暂停"),("restart","重启"),("stop","停止"),("kill","强制停止")];case "paused":return [("unpause","继续运行")];default:return [("start","启动"),("remove","移除")]}}
+}
+struct OpExec:View {let api:PanelAPI,id:String;@State private var user="",command="/bin/sh"
+ var body:some View {OpReader("连接终端",load:{try await opDocker(api,"users",["name":id])}){x in
+    let us=x as? [String] ?? []; Section{Picker("用户",selection:$user){Text("容器默认用户").tag("");ForEach(us,id:\.self){Text($0).tag($0)}};TextField("命令",text:$command).autocorrectionDisabled().textInputAutocapitalization(.never);NavigationLink("连接"){TerminalHome(api:api,target:.container(id:id,user:user,command:command))}.disabled(command.isEmpty)}
+ }}
+}
+struct OpContainerEdit:View {
+    let api:PanelAPI,name:String
+    var body:some View{OpForm("编辑容器",fields:[
+        .init("image","镜像",.text,true),.init("hostname","主机名"),.init("domainName","域名"),.init("user","用户"),.init("workingDir","工作目录"),.init("cmd","命令参数（每行一项）",.lines),.init("entrypoint","入口参数（每行一项）",.lines),.init("env","环境变量 KEY=VALUE",.lines),.init("labels","标签 KEY=VALUE",.lines),.init("dns","DNS（每行一项）",.lines),.init("extraHosts","主机映射（每行一项）",.lines),.init("restartPolicy","重启策略",.pick(["no","always","on-failure","unless-stopped"])),.init("cpuShares","CPU 权重",.integer),.init("memMiB","内存上限 (MiB，0 不限)",.integer),.init("cpu","CPU 核心数（0 不限）"),.init("tty","TTY",.toggle),.init("openStdin","保持标准输入",.toggle),.init("publishAllPorts","发布所有端口",.toggle)
+    ],summary:"保存将重建 \(name)。未编辑的挂载和网络配置会保留。",load:{
+        var b=opMap(try await opDocker(api,"info",["name":name]));try opNeed(!opText(b,"name").isEmpty,"无法读取容器配置")
+        b["memMiB"]=opNumber(b,"memory") / 1048576;b["cpu"]=String((Double(opText(b,"nanoCPUs")) ?? 0)/1e9);return b
+    }){d in var b=d;guard let cpu=Double(opText(b,"cpu")),cpu.isFinite,cpu>=0,cpu<=100000,let mem=b["memMiB"] as? Int,(0...8388608).contains(mem) else{throw OpError("CPU 或内存超出有效范围")};b.removeValue(forKey:"cpu");b.removeValue(forKey:"memMiB");b["memoryItem"]=mem;b["memoryUnit"]="M";b["memory"]=mem*1048576;b["nanoCPUs"]=Int64(cpu*1e9);b["imageInput"]=false;b["forcePull"]=false;b["cmdStr"]=opLines(b,"cmd").joined(separator:" ");b["entrypointStr"]=opLines(b,"entrypoint").joined(separator:" ")
+        if let ports=b["exposedPorts"] as? [OpMap]{b["exposedPorts"]=ports.map{p in var p=p;let port=opText(p,"hostPort");p["host"]=port.isEmpty ? "" : opText(p,"hostIP")+":"+port;return p}}
+        return try await opJob(api,"containers/update",b)
+    }}
+}
+struct OpDockerLog:View {
+    let api:PanelAPI,name:String,composePath:String?
+    @State private var tail="200",since="",stamp=false,follow=false,lines:[String]=[],error="",generation=0
+    var body:some View{List{Section {Picker("最近行数",selection:$tail){ForEach(["100","200","500","1000"],id:\.self){Text($0).tag($0)}};Picker("时间",selection:$since){Text("全部").tag("");Text("十分钟").tag("10m");Text("一小时").tag("1h");Text("一天").tag("24h")};Toggle("显示时间",isOn:$stamp);Toggle("实时跟随",isOn:$follow)}
+        if !error.isEmpty{Text(error).foregroundStyle(.red)};Section{Text(lines.joined(separator:"\n")).font(.system(.caption,design:.monospaced)).textSelection(.enabled)}header:{Text("日志 · \(name)")}
+        OpAction("清空日志",name){if let composePath{return try await opDocker(api,"compose/clean/log",["name":name,"path":composePath])};return try await opDocker(api,"clean/log",["name":name])}
+    }.navigationTitle("运行日志").toolbar{Button("刷新",systemImage:"arrow.clockwise"){generation+=1}}
+    .task(id:"\(tail),\(since),\(stamp),\(follow),\(generation)"){await run()}}
+    @MainActor private func run()async{lines=[];error="";do{var q=["tail":tail,"since":since,"timestamp":String(stamp),"follow":String(follow),"operateNode":"local"];q[composePath == nil ? "container" : "compose"]=composePath ?? name;var req=try api.signedRequest("GET","/api/v2/containers/search/log",query:q);req.setValue("text/event-stream",forHTTPHeaderField:"Accept");let (bytes,response)=try await api.session.bytes(for:req);guard let h=response as? HTTPURLResponse,(200..<300).contains(h.statusCode) else{throw OpError("面板拒绝读取日志。")};var buf=[String]();for try await line in bytes.lines{try Task.checkCancellation();if line.hasPrefix("event:") || line.hasPrefix("id:") || line.hasPrefix("retry:") || line.hasPrefix(":") || line.isEmpty{continue};buf.append(line.hasPrefix("data:") ? String(line.dropFirst(5)).trimmingCharacters(in:.whitespaces) : line);if buf.count>1000{buf.removeFirst()};if follow || buf.count%40==0{lines=buf}};lines=buf}catch{if !Task.isCancelled{self.error=error.localizedDescription}}}
+}
+struct OpContainerMonitor:View {
+    let api:PanelAPI,id:String;struct Sample:Identifiable{let id=UUID(),time:Date,cpu:Double}
+    @State private var samples=[Sample](),stats:OpMap=[:],err=""
+    var body:some View {List{Section("CPU (%)"){Chart(samples){s in LineMark(x:.value("时间",s.time),y:.value("CPU",s.cpu))}.frame(height:160)};Section("实时指标"){OpFacts(stats,[("cpuPercent","CPU (%)"),("memory","内存"),("cache","缓存"),("ioRead","磁盘读取"),("ioWrite","磁盘写入"),("networkRX","网络接收"),("networkTX","网络发送"),("shotTime","采样时间")])};if !err.isEmpty{Text(err).foregroundStyle(.red)}}.navigationTitle("资源监控").task{while !Task.isCancelled{do{let v=opMap(try await opGet(api,"containers/stats/"+opHref(id)));try Task.checkCancellation();stats=v;samples.append(Sample(time:Date(),cpu:Double(opText(v,"cpuPercent")) ?? 0));if samples.count>60{samples.removeFirst()};err=""}catch{if !Task.isCancelled{err=error.localizedDescription}};do{try await Task.sleep(for:.seconds(3))}catch{break}}}}
+}
+struct OpContainerBackups:View{
+ let api:PanelAPI,name:String
+ var body:some View{OpRecords("容器备份",load:{p,_ in try await opPost(api,"backups/record/search",["page":p,"pageSize":30,"name":name,"type":"container","detailName":""])},label:{opText($0,"fileName")},subtitle:{opText($0,"status")+" · "+opText($0,"createdAt")},tools:{NavigationLink("创建备份"){OpForm("创建备份",fields:[.init("description","说明"),.init("secret","备份密码",.secret),.init("stopBefore","备份前停止容器",.toggle)],summary:name){d in try await opJob(api,"backups/backup",d.merging(["type":"container","name":name,"detailName":"","args":[] as [String]]){_,n in n})}}}){r in List{OpFacts(r,[("fileDir","目录"),("fileName","文件"),("createdAt","时间"),("accountName","账户"),("status","状态"),("description","说明"),("message","消息")]);NavigationLink("恢复此备份"){OpForm("恢复容器",fields:[.init("secret","密码",.secret),.init("timeout","超时（秒）",.integer,true)],initial:["timeout":300],summary:"将从 \(opText(r,"fileName")) 恢复 \(name)。"){d in try await opJob(api,"backups/recover",d.merging(["type":"container","name":name,"detailName":"","file":(opText(r,"fileDir") as NSString).appendingPathComponent(opText(r,"fileName")),"downloadAccountID":opNumber(r,"downloadAccountID"),"backupRecordID":opNumber(r,"id")]){_,n in n})}};OpAction("删除此备份",opText(r,"fileName")){try await opPost(api,"backups/record/del",["ids":[opNumber(r,"id")],"node":"local"])}}.navigationTitle("备份详情")}}
+}
+struct OpDockerUsage:View{let api:PanelAPI;var body:some View{OpReader("用量与回收",load:{try await opDocker(api,"item/stats",["name":"system"])}){v in let d=opMap(v);ForEach([["容器","container","container"],["镜像","image","image"],["卷","volume","volume"],["构建缓存","buildCache","buildcache"]],id:\.first){s in Section(s[0]){LabeledContent("占用",value:opBytes(d[s[1]+"Usage"]));LabeledContent("可回收",value:opBytes(d[s[1]+"Reclaimable"]));OpAction("清理未使用的"+s[0],"仅在确定这些资源无需保留后继续。"){try await opJob(api,"containers/prune",["pruneType":s[2],"withTagAll":false])}}}}}}
+

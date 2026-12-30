@@ -1,0 +1,39 @@
+name: Native iOS 26 · Test
+on:
+  push:
+    branches: [ios26-native]
+permissions:
+  contents: read
+concurrency:
+  group: mono-native-ios26-test
+  cancel-in-progress: true
+jobs:
+  simulator-and-device:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Native tests on iPhone simulator and unsigned arm64 build
+        run: bash NativeiOS/Tools/ci.sh
+      - name: Simulator results and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios26-test-evidence
+          path: |
+            NativeiOS/out/NativeTests.xcresult
+            NativeiOS/out/tests.log
+            NativeiOS/out/device.log
+            NativeiOS/out/fixture.log
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Unsigned test build (not a Release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: MonoDash-native-ios26-unsigned
+          path: |
+            NativeiOS/out/MonoDash-iOS26-unsigned.ipa
+            NativeiOS/out/SHA256.txt
+          if-no-files-found: error
+          retention-days: 7

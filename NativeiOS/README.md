@@ -1,0 +1,9 @@
+# Mono Dash · 原生 iOS 26 测试目标
+
+这是 Mono Dash 的独立 SwiftUI/UIKit 目标，不替换 Flutter 的 iOS/Android 目录，不是上游正式发行版。界面使用系统导航、标签栏、表单、选单和表格，终端使用 SwiftTerm UIKit；没有 Flutter、网页或仿玻璃绘图层。上游项目和本目标共同遵守仓库根目录的 GNU GPL v3，保留原图标、Widget 与作者归属。SwiftTerm 使用 MIT 许可证。
+
+在 macOS 安装 Xcode 26 与 XcodeGen，在本目录运行 `xcodegen generate`，打开 `MonoNative.xcodeproj`，选择 `MonoNative`。测试要求 iOS 26 模拟器，`bash Tools/ci.sh` 使用仅监听回环地址的合成 1Panel 测试服务。没有连接用户真实服务器。这里的自动构建不创建 Release。
+
+**签名/侧载**：设备需 iOS 26.0+。独立 bundle ID 不会读取另一 App 的钥匙串，须重新输入 API 密钥或导入已授权备份。Widget/Live Activity、应用组与 iCloud KVS 取决于实际开发团队、描述文件、重签工具和系统授权；本分支不能替其他开发者签名或复用其 App Store 购买。无签名 IPA 需自行合法签名。对于内网，自签证书请先安装并信任自己的 CA，不会忽略证书错误。
+
+**密码与数据**：API 密钥写入设备钥匙串，不进入普通服务器资料 JSON。服务器响应中涉及写操作、终端、删除或重启的部分不要在生产服务器上练习；首次试用推荐专用临时面板和备份。项目包含英文/中文的上游资源；本原生移植测试分支的翻译和功能对照以实测为准。

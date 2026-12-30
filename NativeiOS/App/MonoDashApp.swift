@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import SwiftUI
+
+@main struct MonoDashNativeApp: App {
+    @StateObject private var store = ServerStore()
+    var body: some Scene {
+        WindowGroup {
+            MonoPrivacyGate {
+                NativeSyncRuntime(store:store) {
+                    MonoHome(store:store)
+                }
+            }
+        }
+    }
+}
+private struct MonoDesk: Identifiable {
+    let server:PanelServer; let api:PanelAPI
+    var id:UUID { server.id }
+}
+struct MonoHome: View {
+    @ObservedObject var store:ServerStore
+    @State private var selected:MonoDesk?
+    @State private var message:String?
+    var body: some View {
+        Group {
+            if let current = selected, store.servers.contains(where:{$0.id == current.id}) {
+                PanelWorkspace(api:current.api,exit:{ selected = nil })
+                    .id(current.id)
+            } else {
+                TabView {
+                    Tab("服务器",systemImage:"server.rack") {
+                        NavigationStack { ProfileLibrary(store:store,open:open) }
+                    }
+                    Tab("设置",systemImage:"gearshape") {
+                        NavigationStack { PreferencesView(store:store) }
+                    }
+                }
+            }
+        }
+        .task { await NativePurchase.shared.start() }
+        .onOpenURL { url in
+            guard url.scheme?.lowercased() == "monodash", url.host == "server",
+                  let id = UUID(uuidString:url.lastPathComponent), let entry = store.servers.first(where:{$0.id == id}) else { return }
+            open(entry)
+        }
+        .alert("无法打开面板",isPresented:Binding(get:{message != nil},set:{if !$0 {message = nil}})) { Button("好",role:.cancel){} } message:{Text(message ?? "")}
+    }
+    private func open(_ entry:PanelServer) {
+        do { selected = MonoDesk(server:entry,api:PanelAPI(server:entry,key:try store.key(for:entry.id))) }
+        catch { message = error.localizedDescription }
+    }
+}
+private struct ProfileCard:View {
+    let server:PanelServer
+    let snapshot:ProfileSnapshot?
+    @AppStorage("mono.cardStyle") var style = "simple"
+    var body:some View {
+        VStack(alignment:.leading,spacing:11) {
+            HStack(spacing:10) {
+                Image(systemName:style == "terminal" ? "terminal":"server.rack")
+                    .font(.title3).foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                VStack(alignment:.leading,spacing:3){
+                    Text(server.name).font(.headline)
+                    Text(server.baseURL.host() ?? server.baseURL.absoluteString).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength:5)
+                if let s = snapshot { Image(systemName:s.error != nil ? "exclamationmark.circle":"checkmark.circle").foregroundStyle(s.error != nil ? Color.orange : .secondary).accessibilityLabel(s.error != nil ? "连接失败":"在线") }
+                Image(systemName:"chevron.right").font(.caption2.bold()).foregroundStyle(.tertiary).accessibilityHidden(true)
+            }
+            if let s = snapshot {
+                if let error = s.error {
+                    Text(error).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                } else {
+                    ViewThatFits(in:.horizontal) {
+                        HStack(spacing:24){ metric("CPU",s.cpu); metric("内存",s.ram) }
+                        VStack(alignment:.leading,spacing:6){ metric("CPU",s.cpu); metric("内存",s.ram) }
+                    }
+                    if !s.host.isEmpty, style == "terminal" {
+                        Text(s.host).font(.system(.caption,design:.monospaced)).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }.padding(.vertical,5).contentShape(Rectangle())
+    }
+    private func metric(_ label:LocalizedStringKey,_ value:Double?) -> some View {
+        HStack(spacing:6){
+            Text(label).foregroundStyle(.secondary)
+            Text(value.map { ($0/100).formatted(.percent.precision(.fractionLength(0))) } ?? "—").monospacedDigit()
+        }.font(.system(.caption,design:style == "terminal" ? .monospaced:.default))
+    }
+}
+private struct ProfileSnapshot {
+    var host=""; var cpu:Double?; var ram:Double?; var error:String?
+}
+private struct ProfileFormID:Identifiable { let entry:PanelServer?; let id=UUID() }
+
+private struct ProfileLibrary:View {
+    @ObservedObject var store:ServerStore; let open:(PanelServer)->Void
+    @State private var editor:ProfileFormID?; @State private var removing:PanelServer?
+    @State private var error:String?; @State private var search=""
+    @State private var snapshots:[UUID:ProfileSnapshot] = [:]
+    @State private var memoEntry:PanelServer?
+    @Environment(\.scenePhase) var phase
+    @AppStorage("mono.refresh.enabled") private var polling=true
+    @AppStorage("mono.refresh.seconds") private var interval=5
+    var shown:[PanelServer] { search.isEmpty ? store.servers:store.servers.filter{$0.name.localizedCaseInsensitiveContains(search) || $0.baseURL.absoluteString.localizedCaseInsensitiveContains(search)} }
+    var token:String { "\(phase == .active)|\(polling)|\(interval)|" + store.servers.map{"\($0.id)\($0.baseURL)"}.joined(separator:";") }
+    var body:some View {
+        List {
+            if let failure = store.loadError { Section{Label(failure,systemImage:"exclamationmark.triangle") } }
+            if !store.servers.isEmpty {
+                Section {
+                    ForEach(shown){ entry in
+                        Button{open(entry)} label:{ProfileCard(server:entry,snapshot:snapshots[entry.id])}
+                            .buttonStyle(.plain).accessibilityIdentifier("server.\(entry.id)")
+                            .contextMenu {
+                                Button("编辑",systemImage:"pencil"){editor=ProfileFormID(entry:entry)}
+                                Button("备忘录",systemImage:"note.text"){memoEntry=entry}
+                                Button("删除",systemImage:"trash",role:.destructive){removing=entry}
+                            }
+                            .swipeActions(edge:.trailing,allowsFullSwipe:false){
+                                Button("删除",systemImage:"trash",role:.destructive){removing=entry}
+                                Button("编辑",systemImage:"pencil"){editor=ProfileFormID(entry:entry)}.tint(.blue)
+                            }
+                    }.onMove{from,to in
+                        guard search.isEmpty else{return}; do{try store.reorder(from:from,to:to)}catch{self.error=error.localizedDescription}
+                    }.moveDisabled(!search.isEmpty)
+                } header:{Text("我的面板")}
+            }
+        }
+        .overlay {
+            if store.servers.isEmpty && store.loadError == nil {
+                ContentUnavailableView {
+                    Label("添加第一台服务器",systemImage:"server.rack")
+                } description: { Text("连接自己的 1Panel，查看主机状态并管理服务。") } actions:{
+                    Button("连接面板",action:add).buttonStyle(.glassProminent)
+                        .accessibilityIdentifier("empty.add")
+                }
+            } else if shown.isEmpty && !search.isEmpty { ContentUnavailableView.search(text:search) }
+        }
+        .navigationTitle("服务器").searchable(text:$search,prompt:"搜索名称或地址")
+        .toolbar {
+            ToolbarItem(placement:.topBarLeading){if store.servers.count>1 {EditButton()}}
+            ToolbarItem(placement:.primaryAction){Button("添加服务器",systemImage:"plus",action:add).accessibilityIdentifier("servers.add")}
+        }
+        .refreshable { await refresh() }
+        .task(id:token) {
+            guard phase == .active else{return}
+            repeat {
+                await refresh(); guard polling && !Task.isCancelled else{return}
+                do {try await Task.sleep(for:.seconds(max(1,min(interval,300))))}catch{return}
+            } while !Task.isCancelled
+        }
+        .sheet(item:$editor){i in NavigationStack{ProfileEditor(store:store,entry:i.entry)}}
+        .sheet(item:$memoEntry){entry in NavigationStack{ServerMemo(entry:entry)}}
+        .confirmationDialog("删除保存的服务器？",isPresented:Binding(get:{removing != nil},set:{if !$0 {removing=nil}}),titleVisibility:.visible,presenting:removing){e in
+            Button("删除",role:.destructive){do{try store.remove(e.id);UserDefaults.standard.removeObject(forKey:"memo.\(e.id.uuidString)")}catch{self.error=error.localizedDescription}}
+        } message:{e in Text("仅移除本机的连接和密钥，不会删除 \(e.name) 上的数据。")}
+        .alert("服务器",isPresented:Binding(get:{error != nil},set:{if !$0 {error=nil}})){Button("好",role:.cancel){}} message:{Text(error ?? "")}
+    }
+    private func add(){
+        if NativePurchase.shared.mayAdd(currentCount:store.servers.count) {editor=ProfileFormID(entry:nil)}
+        else {error=String(localized:"免费版支持一台服务器。请前往设置查看或恢复多服务器授权。")}
+    }
+    private func refresh() async {
+        let entries=store.servers
+        await withTaskGroup(of:(UUID,ProfileSnapshot).self){ group in
+            for s in entries {
+                guard !Task.isCancelled else{break}
+                do {
+                    let key=try store.key(for:s.id)
+                    group.addTask {
+                        let api=PanelAPI(server:s,key:key)
+                        do {
+                            guard let d=try await api.request("GET","/api/v2/dashboard/base/all/all") as? [String:Any] else{throw PanelAPIError.invalidResponse}
+                            let m=d["currentInfo"] as? [String:Any] ?? [:]
+                            return (s.id,ProfileSnapshot(host:d["hostname"] as? String ?? "",cpu:(m["cpuUsedPercent"] as? NSNumber)?.doubleValue,ram:(m["memoryUsedPercent"] as? NSNumber)?.doubleValue))
+                        }catch{return (s.id,ProfileSnapshot(error:error.localizedDescription))}
+                    }
+                }catch{snapshots[s.id]=ProfileSnapshot(error:error.localizedDescription)}
+            }
+            for await (id,val) in group where !Task.isCancelled { snapshots[id]=val }
+        }
+    }
+}
+
+private struct ProfileEditor:View {
+    @ObservedObject var store:ServerStore; let entry:PanelServer?
+    @Environment(\.dismiss) var dismiss
+    @State private var name=""; @State private var endpoint=""; @State private var key=""
+    @State private var error:String?; @State private var working=false; @State private var job:Task<Void,Never>?
+    var body:some View {
+        Form {
+            Section("连接信息"){
+                TextField("名称",text:$name).accessibilityIdentifier("edit.name")
+                TextField("https://主机名:端口",text:$endpoint).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("edit.url")
+                SecureField("API Key",text:$key).textContentType(.password).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("edit.key")
+            }
+            Section {
+                Label("在 1Panel 的面板设置中启用 API，并允许此设备的 IP 访问。",systemImage:"info.circle").font(.footnote).foregroundStyle(.secondary)
+                if endpoint.lowercased().hasPrefix("http://"){Label("HTTP 不加密。只在可信局域网内使用。",systemImage:"exclamationmark.triangle").foregroundStyle(.orange).font(.footnote)}
+            }
+            if let error{Section{Text(error).font(.callout).foregroundStyle(.red).accessibilityIdentifier("edit.error")}}
+            if working{Section{ProgressView("正在验证连接…")}}
+        }.disabled(working)
+        .navigationTitle(entry == nil ? "添加服务器":"编辑服务器").navigationBarTitleDisplayMode(.inline)
+        .toolbar{
+            ToolbarItem(placement:.cancellationAction){Button("取消"){ job?.cancel(); dismiss() }}
+            ToolbarItem(placement:.confirmationAction){Button("保存",action:verify).disabled(working || name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || endpoint.isEmpty || key.isEmpty).accessibilityIdentifier("edit.save")}
+        }
+        .onAppear{if let entry {name=entry.name;endpoint=entry.baseURL.absoluteString;key=(try? store.key(for:entry.id)) ?? ""}}
+        .onDisappear{job?.cancel()}
+    }
+    private func verify(){
+        working=true; error=nil
+        job=Task{@MainActor in
+            defer{working=false}
+            do {
+                guard entry != nil || NativePurchase.shared.mayAdd(currentCount:store.servers.count) else {throw ProfileError.invalidProfile}
+                let server=PanelServer(id:entry?.id ?? UUID(),name:name,baseURL:try PanelAPI.endpoint(endpoint))
+                let secret=key.trimmingCharacters(in:.whitespacesAndNewlines)
+                guard !secret.isEmpty else {throw ProfileError.invalidProfile}
+                let value=try await PanelAPI(server:server,key:secret).request("GET","/api/v2/dashboard/base/all/all")
+                guard let data=value as? [String:Any],data["hostname"] != nil || data["currentInfo"] != nil || data["os"] != nil else {throw PanelAPIError.invalidResponse}
+                try Task.checkCancellation(); try store.save(server,key:secret); dismiss()
+            } catch { if !Task.isCancelled {self.error=error.localizedDescription} }
+        }
+    }
+}
+
+private struct ServerMemo:View {
+    let entry:PanelServer
+    @Environment(\.dismiss) var dismiss
+    @State private var memo=""
+    var body:some View{
+        TextEditor(text:$memo).padding().navigationTitle("备忘录").navigationBarTitleDisplayMode(.inline)
+            .onAppear{memo=UserDefaults.standard.string(forKey:"memo.\(entry.id.uuidString)") ?? ""}
+            .toolbar{ToolbarItem(placement:.confirmationAction){Button("保存"){UserDefaults.standard.set(memo,forKey:"memo.\(entry.id.uuidString)");dismiss()}}}
+    }
+}

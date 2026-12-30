@@ -1,0 +1,30 @@
+settings:
+  base:
+    MONO_APP_IDENTIFIER: com.eventhorizon13.MonoDashNative
+    MONO_APP_GROUP: group.$(MONO_APP_IDENTIFIER)
+targets:
+  MonoNativeWidgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "26.0"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(MONO_APP_IDENTIFIER).Widgets
+        INFOPLIST_FILE: Extensions/WidgetInfo.plist
+        CODE_SIGN_ENTITLEMENTS: Extensions/Widget.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        SWIFT_VERSION: "5.0"
+    sources:
+      - Extensions/Widget
+      - ../ios/Runner/TransferActivityAttributes.swift
+      - ../ios/ServerStatusWidgetExtension/ServerStatusWidgetSimpleStyle.swift
+      - ../ios/ServerStatusWidgetExtension/ServerStatusWidgetHorizontalMetricsStyle.swift
+      - ../ios/ServerStatusWidgetExtension/FileTransferActivityWidget.swift
+      - ../ios/ServerStatusWidgetExtension/Assets.xcassets
+      - ../ios/ServerStatusWidgetExtension/en.lproj
+      - ../ios/ServerStatusWidgetExtension/zh-Hans.lproj
+packages:
+  RevenueCat:
+    url: https://github.com/RevenueCat/purchases-ios.git
+    revision: 629a56ecef190469914b8f0914bf0446363eb09f

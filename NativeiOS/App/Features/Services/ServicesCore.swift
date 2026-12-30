@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import SwiftUI
+
+typealias SvcData = [String: Any]
+
+enum SvcValues {
+    static func text(_ v: Any?) -> String {
+        switch v { case let s as String: return s; case let n as NSNumber: return n.stringValue
+        case let a as [String]: return a.joined(separator: ", "); default: return "" }
+    }
+    static func int(_ v: Any?) -> Int { (v as? NSNumber)?.intValue ?? Int(text(v)) ?? 0 }
+    static func rows(_ v: Any) -> [SvcData] {
+        if let a = v as? [SvcData] { return a }
+        if let d = v as? SvcData { for key in ["items","list","data"] { if let a = d[key] as? [SvcData] { return a } } }
+        return []
+    }
+    static func first(_ obj: SvcData, _ keys: [String]) -> String {
+        for k in keys { let t = text(obj[k]); if !t.isEmpty { return t } }; return ""
+    }
+    static func path(_ raw: String) -> String { raw.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn:"-._~"))) ?? "" }
+    static func lines(_ raw: String) -> [String] { raw.components(separatedBy:.newlines).map { $0.trimmingCharacters(in:.whitespacesAndNewlines) }.filter { !$0.isEmpty } }
+}
+struct SvcProblem: LocalizedError {
+    let description: String
+    init(_ description:String){ self.description=description }
+    var errorDescription:String? {description}
+}
+enum SvcFieldKind {
+    case text, secret, number, longText, toggle, choice([String]), choices([(String,String)])
+}
+struct SvcField: Identifiable {
+    let id:String; let title:String; let kind:SvcFieldKind; let initial:String; let required:Bool
+    init(_ id:String,_ title:String,_ kind:SvcFieldKind = .text,_ initial:String="",_ required:Bool=false){
+        self.id=id;self.title=title;self.kind=kind;self.initial=initial;self.required=required
+    }
+}
+struct SvcEditor: View {
+    let title:String, fields:[SvcField], confirm:String
+    let save:(SvcData) async throws -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var values:[String:String]
+    @State private var busy=false, confirmOpen=false
+    @State private var error:String?
+    init(_ title:String, _ fields:[SvcField], confirm:String="将修改服务器上的设置。", save:@escaping (SvcData) async throws -> Void){
+        self.title=title;self.fields=fields;self.confirm=confirm;self.save=save
+        var v=[String:String](); for f in fields { v[f.id]=f.initial };_values=State(initialValue:v)
+    }
+    private func bind(_ f:SvcField)->Binding<String> { Binding(get:{ values[f.id] ?? "" },set:{values[f.id]=$0}) }
+    @ViewBuilder private func control(_ f:SvcField)->some View {
+        let b=bind(f)
+        switch f.kind {
+        case .toggle: Toggle(f.title,isOn:Binding(get:{b.wrappedValue=="true"},set:{b.wrappedValue=$0 ? "true":"false"}))
+        case .choice(let a): Picker(f.title,selection:b){ ForEach(a,id:\.self){ Text($0).tag($0) } }
+        case .choices(let a): Picker(f.title,selection:b){ ForEach(a.indices,id:\.self){ Text(a[$0].0).tag(a[$0].1) } }
+        case .longText: Section(f.title){ TextEditor(text:b).font(.system(.body,design:.monospaced)).frame(minHeight:96) }
+        case .secret: SecureField(f.title,text:b).textInputAutocapitalization(.never).autocorrectionDisabled()
+        default: VStack(alignment:.leading){ Text(f.title).font(.caption).foregroundStyle(.secondary); TextField(f.title,text:b).keyboardType(numberKind(f) ? .numbersAndPunctuation:.default).autocorrectionDisabled().textInputAutocapitalization(.never) }
+        }
+    }
+    private func numberKind(_ f:SvcField)->Bool{if case .number=f.kind{return true};return false}
+    private func encoded() throws -> SvcData {
+        var result=SvcData()
+        for f in fields {let s=values[f.id] ?? ""
+            if f.required && s.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {throw SvcProblem("请填写「\(f.title)」。")}
+            switch f.kind {case .number: if !s.isEmpty { guard let n=Int(s) else {throw SvcProblem("「\(f.title)」需要整数。")};result[f.id]=n}
+            case .toggle: result[f.id]=s=="true";default: result[f.id]=s }
+        };return result
+    }
+    var body:some View {
+        Form { ForEach(fields){ control($0) }
+            if let error { Text(error).foregroundStyle(.red) }
+            Button { do{_=try encoded();confirmOpen=true}catch{self.error=error.localizedDescription} } label:{if busy {ProgressView()}else{ Text("提交") }}.disabled(busy)
+        }.navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog(title,isPresented:$confirmOpen,titleVisibility:.visible){Button("确认提交"){Task{busy=true;defer{busy=false};do{try await save(try encoded());dismiss()}catch{self.error=error.localizedDescription}}};Button("取消",role:.cancel){}}message:{Text(confirm)}
+    }
+}
+struct SvcAction:View {
+    let title:String, detail:String, destructive:Bool, perform:() async throws -> Void
+    @State private var show=false, busy=false
+    @State private var result:String?
+    init(_ title:String,detail:String="",destructive:Bool=false,perform:@escaping () async throws -> Void){self.title=title;self.detail=detail;self.destructive=destructive;self.perform=perform}
+    var body:some View{
+        Button(role: destructive ? .destructive:nil){ show=true }label:{ HStack{ Text(title);if busy{ProgressView()} } }.disabled(busy)
+        .confirmationDialog(title,isPresented:$show,titleVisibility:.visible){Button(title,role:destructive ? .destructive:nil){Task{busy=true;defer{busy=false};do{try await perform();result="操作已提交"}catch{result=error.localizedDescription}}};Button("取消",role:.cancel){}}message:{Text(detail)}
+        .alert("操作结果",isPresented:Binding(get:{result != nil},set:{if !$0{result=nil}})){Button("好"){result=nil}}message:{Text(result ?? "")}
+    }
+}
+struct SvcFetch<Content:View>:View {
+    let load:() async throws -> Any, content:(Any)->Content
+    @State private var value:Any?, error:String?, active=true
+    init(load:@escaping () async throws -> Any,@ViewBuilder content:@escaping (Any)->Content){self.load=load;self.content=content}
+    private func refresh()async{active=true;defer{active=false};do{let next=try await load();try Task.checkCancellation();value=next;error=nil}catch is CancellationError{}catch{self.error=error.localizedDescription}}
+    var body:some View {
+        Group{ if let error {ContentUnavailableView{Label("加载失败",systemImage:"exclamationmark.triangle")}description:{Text(error)}actions:{Button("重试"){Task{await refresh()}}} }
+            else if let value {content(value)}else if active{ProgressView("正在加载")} }
+        .task{await refresh()}.refreshable{await refresh()}
+    }
+}
+struct SvcPaged<Detail:View>:View{
+    let title:String,api:PanelAPI,path:String,makeBody:(Int,String)->SvcData,headline:[String],sub:[String],detail:(SvcData)->Detail
+    @State private var rows:[SvcData]=[],page=1, more=false, busy=false, q="",error:String?
+    @State private var generation=UUID()
+    init(_ title:String,_ api:PanelAPI,_ path:String,headline:[String],sub:[String]=[],body:@escaping (Int,String)->SvcData={p,s in ["page":p,"pageSize":30,"info":s]},@ViewBuilder detail:@escaping(SvcData)->Detail){self.title=title;self.api=api;self.path=path;self.headline=headline;self.sub=sub;self.makeBody=body;self.detail=detail}
+    private func fetch(_ next:Int)async{
+        if next>1 && busy{return};let g=UUID();generation=g;busy=true;error=nil
+        defer{if generation==g {busy=false}}
+        do{let val=try await api.request("POST",path,body:makeBody(next,q));try Task.checkCancellation();guard generation==g else{return}
+            let items=SvcValues.rows(val);let total=(val as? SvcData)?["total"] as? Int
+            rows=next==1 ? items:rows+items;page=next;more=total.map{rows.count<$0 && !items.isEmpty} ?? (items.count==30)
+        }catch is CancellationError{}catch{if generation==g { self.error=error.localizedDescription }}
+    }
+    var body:some View {
+        List { if let error {Section{Text(error).foregroundStyle(.red);Button("重试"){Task{await fetch(1)}}}}
+            ForEach(rows.indices,id:\.self){ i in let r=rows[i];NavigationLink{detail(r)}label:{SvcRow(r,headline:headline,sub:sub)} }
+            if more {Button("加载更多"){ Task{await fetch(page+1)} }.disabled(busy)}
+            if busy{ProgressView()}else if error==nil && rows.isEmpty { ContentUnavailableView("没有结果",systemImage:"tray") }
+        }.navigationTitle(title).searchable(text:$q,prompt:"搜索").task(id:q){do{try await Task.sleep(nanoseconds:220_000_000);try Task.checkCancellation();await fetch(1)}catch{} }.refreshable{await fetch(1)}
+    }
+}
+struct SvcRow:View {
+    let r:SvcData,headline:[String],sub:[String]
+    init(_ r:SvcData,headline:[String],sub:[String]=[]){self.r=r;self.headline=headline;self.sub=sub}
+    var body:some View{VStack(alignment:.leading,spacing:4){Text(SvcValues.first(r,headline)).font(.body);let s=sub.map{SvcValues.text(r[$0])}.filter{!$0.isEmpty}.joined(separator:" · ");if !s.isEmpty{Text(s).font(.caption).foregroundStyle(.secondary)}}}
+}
+struct SvcFacts:View{
+    let data:SvcData,keys:[(String,String)]
+    init(_ data:SvcData,_ keys:[(String,String)]){self.data=data;self.keys=keys}
+    var body:some View{ForEach(keys.indices,id:\.self){i in let (k,t)=keys[i]; let s=SvcValues.text(data[k]);if !s.isEmpty{LabeledContent(t){Text(s).textSelection(.enabled)}}}}
+}
+struct SvcText:View{let title:String, value:String;var body:some View{ScrollView{Text(value).font(.system(.body,design:.monospaced)).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading).padding()}.navigationTitle(title)}}

@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import SwiftUI
+
+enum DBWire {
+    static let base="/api/v2/databases"
+    static let types=["mysql","mariadb","mysql-cluster","postgresql","postgresql-cluster","redis","redis-cluster"]
+    static func encoded(_ s:String)->String{Data(s.utf8).base64EncodedString()}
+    static func create(_ input:SvcData,from:String,database:String)->SvcData{var b=input;b["from"]=from;b["database"]=database;b["password"]=encoded(SvcValues.text(input["password"]));return b}
+}
+struct DatabaseHome:View{
+    let api:PanelAPI
+    @State private var q=""
+    var body:some View{SvcFetch(load:{try await api.request("GET",DBWire.base+"/db/list/"+DBWire.types.joined(separator:","))}){v in
+        let all=SvcValues.rows(v), rows=all.filter{q.isEmpty || SvcValues.first($0,["database","name"]).localizedCaseInsensitiveContains(q)}
+        List{if rows.isEmpty{ContentUnavailableView("没有数据库实例",systemImage:"externaldrive")}; ForEach(rows.indices,id:\.self){i in let r=rows[i];NavigationLink{DatabaseInstance(api:api,r:r)}label:{SvcRow(r,headline:["database","name"],sub:["type","version","from","address"])}}}
+    }.navigationTitle("数据库").searchable(text:$q).toolbar{ToolbarItem(placement:.topBarTrailing){Menu{ForEach(DBWire.types,id:\.self){t in NavigationLink("添加 \(t)"){DBRemoteEditor(api:api,type:t,d:[:])}}}label:{Image(systemName:"plus")}}}}
+}
+struct DBRemoteEditor:View{
+    let api:PanelAPI,type:String,d:SvcData
+    var fields:[SvcField] {let pg=type.contains("postgresql"),redis=type.contains("redis")
+        func s(_ k:String,_ def:String="")->String{let v=SvcValues.text(d[k]);return v.isEmpty ? def:v}
+        var f=[SvcField("name","实例名称",.text,s("name"),true),SvcField("version","服务器版本",.text,s("version"),true),SvcField("address","服务器地址",.text,s("address"),true),SvcField("port","端口",.number,s("port",pg ? "5432":redis ? "6379":"3306"),true),SvcField("username","用户名",.text,s("username",redis ? "-":""),true),SvcField("password","密码",.secret,"",true),SvcField("timeout","连接超时（秒）",.number,s("timeout","30")),SvcField("description","备注",.text,s("description"))]
+        if pg{f.append(SvcField("initialDB","初始数据库",.text,s("initialDB","postgres")))}
+        if !pg && !redis { f += [SvcField("ssl","使用 TLS",.toggle,d["ssl"] as? Bool==true ? "true":"false"),SvcField("clientKey","客户端私钥（PEM）",.secret),SvcField("clientCert","客户端证书（PEM）",.longText),SvcField("rootCert","根证书（PEM）",.longText)] };return f
+    }
+    var body:some View{SvcEditor(d.isEmpty ? "添加远程实例":"编辑远程实例",fields,confirm:"先验证所填凭据，通过后写入当前面板。"){v in
+        var b=v;b["type"]=type;b["from"]="remote";b["skipVerify"]=false
+        if !d.isEmpty{b["id"]=d["id"]}
+        for k in ["clientKey","clientCert","rootCert"] where v[k] != nil {if SvcValues.text(v[k]).isEmpty && !d.isEmpty && v["ssl"] as? Bool==true{b[k]=d[k] ?? ""}else{b[k]=DBWire.encoded(SvcValues.text(v[k]))}}
+        guard (1...65535).contains(SvcValues.int(b["port"])) else{throw SvcProblem("端口应在 1–65535 之间。")}
+        guard (try await api.request("POST",DBWire.base+"/db/check",body:b) as? Bool)==true else{throw SvcProblem("连接测试未通过，未保存配置。")}
+        _=try await api.request("POST",DBWire.base+(d.isEmpty ? "/db":"/db/update"),body:b)
+    }}
+}
+struct DatabaseInstance:View{
+    let api:PanelAPI,r:SvcData
+    var name:String{SvcValues.first(r,["database","name"])};var type:String{SvcValues.text(r["type"])};var from:String{SvcValues.text(r["from"])}
+    var pg:Bool{type.contains("postgresql")};var redis:Bool{type.contains("redis")};var key:SvcData{["type":type,"name":name]}
+    var body:some View {
+        List{Section("实例"){SvcFacts(r,[("type","引擎"),("version","版本"),("address","地址"),("from","来源")])
+            NavigationLink("终端"){TerminalHome(api:api,target:.database(type:type,name:name))}
+            if !pg {NavigationLink("运行指标"){SvcFetch(load:{try await api.request("POST",DBWire.base+(redis ? "/redis/status":"/status"),body:key)}){v in let d=v as? SvcData ?? [:];List{SvcFacts(d,d.keys.sorted().map{($0,$0)})}}.navigationTitle("运行指标")}}
+        }
+            if redis{Section("Redis"){NavigationLink("连接和内存"){RedisSettings(api:api,type:type,name:name)};NavigationLink("持久化"){RedisPersistence(api:api,type:type,name:name)}
+                SvcAction("安装 redis-cli",detail:"通过 1Panel 安装客户端工具。"){_=try await api.request("POST",DBWire.base+"/redis/install/cli")}
+            }}else{Section("数据库"){NavigationLink("查看数据库"){SvcPaged("数据库列表",api,DBWire.base+(pg ? "/pg/search":"/search"),headline:["name"],sub:["username","format"],body:{p,s in ["database":name,"info":s,"page":p,"pageSize":30,"orderBy":"createdAt","order":"null"]}){row in DatabaseSchema(api:api,instance:self.r,row:row)}}
+                NavigationLink("创建数据库"){DBCreateSchema(api:api,name:name,from:from,pg:pg)}
+                SvcAction("从实例同步数据库列表"){if pg {_=try await api.request("POST",DBWire.base+"/pg/\(SvcValues.path(name))/load")}else{_=try await api.request("POST",DBWire.base+"/load",body:["from":from,"type":type,"database":name])}}
+            }}
+            if from=="local"{Section("服务器设置"){NavigationLink("配置文件"){SvcFetch(load:{try await api.request("POST",DBWire.base+"/common/load/file",body:key)}){v in SvcEditor("配置文件",[SvcField("file","配置文件内容",.longText,SvcValues.text(v),true)],confirm:"保存完整配置文件可能影响实例启动。"){b in _=try await api.request("POST",DBWire.base+"/common/update/conf",body:["type":type,"database":name,"file":SvcValues.text(b["file"])])}}}
+                if !pg && !redis{NavigationLink("性能与慢查询设置"){MysqlVariablesUI(api:api,name:name,type:type)};NavigationLink("root 远程访问"){SvcFetch(load:{try await api.request("POST",DBWire.base+"/remote",body:key)}){v in SvcEditor("root 远程访问",[SvcField("enable","允许远程连接",.toggle,(v as? Bool)==true ? "true":"false")],confirm:"允许远程连接会扩大 root 账户的访问范围。"){b in _=try await api.request("POST",DBWire.base+"/change/access",body:["type":type,"database":name,"id":0,"from":"local","value":b["enable"] as? Bool==true ? "%":"localhost"])}}}}
+            }}
+            if from=="remote"{Section("远程实例"){NavigationLink("编辑连接"){SvcFetch(load:{try await api.request("GET",DBWire.base+"/db/"+SvcValues.path(name))}){v in DBRemoteEditor(api:api,type:type,d:v as? SvcData ?? [:])}}
+                SvcAction("解除绑定",detail:"将从面板移除此远程实例。不强制删除，不删除备份。",destructive:true){_=try await api.request("POST",DBWire.base+"/db/del",body:["id":SvcValues.int(r["id"]),"database":name,"forceDelete":false,"deleteBackup":false])}
+            }}
+        }.navigationTitle(name)
+    }
+}
+struct DBCreateSchema:View{
+    let api:PanelAPI,name:String,from:String,pg:Bool
+    func editor(_ options:[SvcData])->some View{
+        let formats=options.map{SvcValues.text($0["format"])}.filter{!$0.isEmpty}
+        let c=Array(Set(options.flatMap{$0["collations"] as? [String] ?? []})).sorted()
+        var fields=[SvcField("name","数据库名称",.text,"",true),SvcField("username","用户名",.text,"",true),SvcField("password","密码",.secret,"",true),SvcField("description","备注")]
+        if pg{fields += [SvcField("format","编码",.choice(["UTF8","GBK","LATIN1","SQL_ASCII"]),"UTF8"),SvcField("superUser","授予超级用户权限",.toggle)]}
+        else{fields += [SvcField("format","字符集",formats.isEmpty ? .text:.choice(formats),formats.contains("utf8mb4") ? "utf8mb4":formats.first ?? "utf8mb4",true),SvcField("collation","排序规则",c.isEmpty ? .text:.choice([""]+c)),SvcField("permission","允许连接的主机",.text,"localhost",true)]}
+        return SvcEditor("创建数据库",fields){v in if !pg, let opt=options.first(where:{SvcValues.text($0["format"])==SvcValues.text(v["format"])}),let col=v["collation"] as? String,!col.isEmpty,!(opt["collations"] as? [String] ?? []).contains(col){throw SvcProblem("排序规则不属于所选字符集。")}
+            _=try await api.request("POST",DBWire.base+(pg ? "/pg":""),body:DBWire.create(v,from:from,database:name))}
+    }
+    var body:some View{if pg{editor([])}else{SvcFetch(load:{try await api.request("POST",DBWire.base+"/format/options",body:["name":name])}){editor(SvcValues.rows($0))}}}
+}
+struct DatabaseSchema:View{
+    let api:PanelAPI,instance:SvcData,row:SvcData
+    var type:String{SvcValues.text(instance["type"])};var name:String{SvcValues.first(instance,["database","name"])}
+    var key:SvcData{["id":SvcValues.int(row["id"]),"from":SvcValues.text(row["from"]),"type":type,"database":name]}
+    var body:some View{List{Section{SvcFacts(row,[("name","名称"),("username","用户"),("format","字符集"),("collation","排序规则"),("permission","访问范围"),("description","备注"),("createdAt","创建时间")])}
+        NavigationLink("修改密码"){SvcEditor("修改密码",[SvcField("password","新密码",.secret,"",true)]){v in var b=key;b["value"]=DBWire.encoded(SvcValues.text(v["password"]));_=try await api.request("POST",DBWire.base+"/change/password",body:b)}}
+        if !type.contains("postgresql"){NavigationLink("调整访问范围"){SvcEditor("访问范围",[SvcField("value","主机或 IP",.text,SvcValues.text(row["permission"]),true)]){v in _=try await api.request("POST",DBWire.base+"/change/access",body:key.merging(v){_,n in n})}}}
+        SvcAction("删除数据库",detail:"永久删除「\(SvcValues.text(row["name"]))」。如果仍有依赖，将拒绝执行；不会删除备份。",destructive:true){var b=key;b.removeValue(forKey:"from");let result=try await api.request("POST",DBWire.base+"/del/check",body:b)
+            guard result is NSNull || result is [Any] else{throw SvcProblem("无法确认依赖状态，未执行删除。")};let refs=SvcValues.rows(result);guard refs.isEmpty else{throw SvcProblem("仍被引用："+refs.map{SvcValues.first($0,["name","type"])}.joined(separator:"、"))};b["forceDelete"]=false;b["deleteBackup"]=false;_=try await api.request("POST",DBWire.base+"/del",body:b)}
+    }.navigationTitle(SvcValues.text(row["name"]))}
+}
+struct RedisSettings:View{
+    let api:PanelAPI,type:String,name:String
+    var body:some View{SvcFetch(load:{try await api.request("POST",DBWire.base+"/redis/conf",body:["type":type,"name":name])}){v in let d=v as? SvcData ?? [:]
+        List{NavigationLink("内存与连接限制"){SvcEditor("配置 Redis",[SvcField("timeout","超时（秒）",.number,SvcValues.text(d["timeout"]),true),SvcField("maxclients","最大连接数",.number,SvcValues.text(d["maxclients"]),true),SvcField("maxmemory","最大内存",.number,SvcValues.text(d["maxmemory"]),true)]){v in var b:SvcData=["dbType":type,"database":name];for(k,n) in v{guard SvcValues.int(n)>=0 else{throw SvcProblem("不可填写负值。")};b[k]=SvcValues.text(n)};_=try await api.request("POST",DBWire.base+"/redis/conf/update",body:b)}}
+            NavigationLink("修改密码"){SvcEditor("Redis 密码",[SvcField("value","新密码",.secret,"",true)]){b in _=try await api.request("POST",DBWire.base+"/redis/password",body:["database":name,"value":SvcValues.text(b["value"])])}}
+        }.navigationTitle("Redis 配置")
+    }}
+}
+struct RedisPersistence:View{
+    let api:PanelAPI,type:String,name:String
+    var body:some View{SvcFetch(load:{try await api.request("POST",DBWire.base+"/redis/persistence/conf",body:["type":type,"name":name])}){v in let r=v as? SvcData ?? [:]
+        List{NavigationLink("AOF 持久化"){let flag=SvcValues.first(r,["aof_enabled","aofEnabled"]);let mode=SvcValues.text(r["appendfsync"])
+            SvcEditor("AOF",[SvcField("appendonly","启用",.choice(["yes","no"]),flag=="yes" ? "yes":"no"),SvcField("appendfsync","刷盘策略",.choice(["always","everysec","no"]),mode.isEmpty ? "everysec":mode)]){b in _=try await api.request("POST",DBWire.base+"/redis/persistence/update",body:b.merging(["database":name,"dbType":type,"type":"aof"]){_,n in n})}}
+            NavigationLink("RDB 快照规则"){SvcEditor("RDB",[SvcField("save","秒数 与 修改次数，多个规则用逗号分隔",.text,SvcValues.text(r["save"]))]){b in _=try await api.request("POST",DBWire.base+"/redis/persistence/update",body:b.merging(["database":name,"dbType":type,"type":"rbd"]){_,n in n})}}
+        }.navigationTitle("持久化")
+    }}
+}
+struct MysqlVariablesUI:View{
+    let api:PanelAPI,name:String,type:String
+    var body:some View{SvcFetch(load:{try await api.request("POST",DBWire.base+"/variables",body:["type":type,"name":name])}){v in let d=v as? SvcData ?? [:]
+        SvcEditor("性能与慢查询",d.keys.sorted().map{SvcField($0,$0,.text,SvcValues.text(d[$0]))}){val in
+            let changes=val.compactMap{(k,v)->SvcData? in SvcValues.text(d[k])==SvcValues.text(v) ? nil:["param":k,"value":SvcValues.text(v)]}
+            if !changes.isEmpty{_=try await api.request("POST",DBWire.base+"/variables/update",body:["type":type,"database":name,"variables":changes])}
+        }
+    }}
+}

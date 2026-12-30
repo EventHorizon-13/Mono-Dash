@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Linux-only executable smoke test against the same Swift used in the iOS target.
+// swiftc OperationsContracts.swift OperationsContractProbe.swift -o /tmp/op-probe && /tmp/op-probe
+#if os(Linux)
+import Foundation
+
+@main struct OperationsContractProbe {
+ static func main() throws {
+    var checks=0
+    func check(_ value:Bool,_ message:String) {precondition(value,message);checks+=1}
+    func rejects(_ f:() throws -> Void) -> Bool {do{try f();return false}catch{return true}}
+    let scopes=try OpFirewallRules.scopes("iptables");check(scopes.count==6,"expected v4/v6 plus before/base/after");check(opText(scopes[3],"family")=="ipv6","IPv6 missing")
+    check((try OpFirewallRules.scopes("ufw")).count==1,"UFW requires single scope")
+    check(rejects{_=try OpFirewallRules.scopes("unsupported")},"unknown backend accepted")
+    for p in ["0","65536","443-80","3:3:3","-1","xx"] {check(rejects{_=try OpFirewallRules.ports(p)},"invalid port accepted")}
+    check(try OpFirewallRules.ports("10:21")=="10-21","range normalization")
+    check(try OpFirewallRules.family("192.0.2.0/24")=="ipv4","IPv4")
+    check(try OpFirewallRules.family("2001:db8:1::/64")=="ipv6","IPv6")
+    for ip in ["::/129","192.0.2.1/33","bad.addr","1.2.3.4/","192.0.2.1/1/1"] {check(rejects{_=try OpFirewallRules.family(ip)},"invalid address accepted")}
+    let v:OpMap=["sourceAddress":"192.0.2.0/24,2001:db8::1","destinationPort":"443,444-445","protocol":"tcp/udp","action":"accept"]
+    check(try OpFirewallRules.expand(v,"nftables").count==8,"unified expansion count")
+    let ufw=try OpFirewallRules.expand(["destinationPort":"443","protocol":"tcp/udp"],"ufw");check(ufw.count==1 && opText(ufw[0],"protocol")=="all","ufw single port both protocols")
+    check(rejects{_=try OpFirewallRules.expand([:],"ufw")},"empty rule accepted")
+    check(rejects{_=try OpFirewallRules.expand(["destinationPort":Array(repeating:"443",count:501).joined(separator:",")],"iptables")},"expansion limit")
+    let scope=try OpFirewallRules.scope("nftables","ipv4")
+    var r:OpMap=["state":"managed","rule":["scope":scope],"desired":["uuid":"x","origin":"adopted"]]
+    check(OpRuleCapabilities(row:r).edit && OpRuleCapabilities(row:r).delete,"owned rule")
+    r["observed"]=["protected":true];check(!OpRuleCapabilities(row:r).managed && !OpRuleCapabilities(row:r).delete,"protected observed object")
+    r["observed"]=[:] as OpMap;r["state"]="drifted";check(!OpRuleCapabilities(row:r).delete && !OpRuleCapabilities(row:r).edit,"drifted rule")
+    r["match"]="missing";check(OpRuleCapabilities(row:r).delete,"missing managed rule")
+    r=["state":"external","rule":["scope":scope],"observed":["parseStatus":"supported","instanceKey":"sample"]];check(OpRuleCapabilities(row:r).adopt,"adopt supported rule")
+    r["observed"]=["parseStatus":"supported"];check(!OpRuleCapabilities(row:r).adopt,"nft cannot adopt absent locator")
+    check(try opItems(["items":NSNull(),"total":0]).isEmpty,"legacy empty page");check(rejects{_=try opItems(["nonsense":true])},"invalid envelope")
+    check(try opHref("容器-1").contains("%"),"escaped name");check(rejects{_=try opHref("..")},"invalid path")
+    print("PASS: \(checks) operations contract checks (real Swift, no live server)")
+ }
+}
+#endif
+

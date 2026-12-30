@@ -1,0 +1,75 @@
+name: MonoNative
+include:
+  - Extensions.yml
+options:
+  bundleIdPrefix: com.eventhorizon13
+  deploymentTarget:
+    iOS: "26.0"
+  developmentLanguage: zh-Hans
+  groupSortPosition: top
+  xcodeVersion: "26.0"
+packages:
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm.git
+    revision: 2ac12e98beadedc67cd56e622285a38f369075b8
+settings:
+  base:
+    IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: 1.1.7
+    CURRENT_PROJECT_VERSION: 18
+    TARGETED_DEVICE_FAMILY: "1,2"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+targets:
+  MonoNative:
+    type: application
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: App
+        excludes: ["AppInfo.plist", "Assets.xcassets"]
+      - ../ios/Runner/Assets.xcassets
+      - ../ios/Runner/TransferActivityAttributes.swift
+    dependencies:
+      - package: RevenueCat
+        product: RevenueCat
+      - package: SwiftTerm
+        product: SwiftTerm
+      - target: MonoNativeWidgets
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(MONO_APP_IDENTIFIER)
+        PRODUCT_NAME: MonoNative
+        INFOPLIST_FILE: App/AppInfo.plist
+        CODE_SIGN_ENTITLEMENTS: Extensions/Main.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: icon_dark icon_2
+  MonoNativeTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: MonoNative
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(MONO_APP_IDENTIFIER).Tests
+        GENERATE_INFOPLIST_FILE: YES
+  MonoNativeUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: MonoNative
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(MONO_APP_IDENTIFIER).UITests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  MonoNative:
+    build:
+      targets:
+        MonoNative: all
+    test:
+      targets: [MonoNativeTests, MonoNativeUITests]
+      gatherCoverageData: true
