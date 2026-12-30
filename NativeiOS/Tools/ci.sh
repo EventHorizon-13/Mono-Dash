@@ -131,7 +131,14 @@ ditto out/dd/Build/Products/Release-iphoneos/MonoNative.app out/Payload/MonoNati
 test -f out/Payload/MonoNative.app/MonoNative
 test -d out/Payload/MonoNative.app/PlugIns/MonoNativeWidgets.appex
 # Check the packaged binary and deployment target, not just the project spec.
-xcrun lipo -verify_arch arm64 out/Payload/MonoNative.app/MonoNative
+for binary in out/Payload/MonoNative.app/MonoNative out/Payload/MonoNative.app/PlugIns/MonoNativeWidgets.appex/MonoNativeWidgets; do
+  archs=$(xcrun lipo -archs "$binary")
+  echo "$binary architectures: $archs"
+  case " $archs " in
+    *" arm64 "*) ;;
+    *) echo "Missing arm64 in $binary" >&2; exit 1 ;;
+  esac
+done
 xcrun otool -L out/Payload/MonoNative.app/MonoNative > out/native-linkage.txt
 python3 - <<'PY_VERIFY_APP'
 import pathlib, plistlib
