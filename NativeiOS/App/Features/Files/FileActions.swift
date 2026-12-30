@@ -125,7 +125,7 @@ struct FileActionScreen: View {
         if !ready {if busy {ProgressView("读取文件…")}else {ContentUnavailableView {Label("无法读取文件",systemImage:"doc.badge.ellipsis")} actions:{Button("重试"){Task{await initial()}}}}}
         else {VStack(alignment:.leading) {
             Text(first?.path ?? "").font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(2).padding(.horizontal)
-            if codeLanguage.resolved(for:first?.name ?? "") != .plain && content.utf16.count>CodeSyntax.maximumUTF16{Text("长文件暂关闭语法着色，仍可编辑、查找与保存。").font(.caption).foregroundStyle(.secondary).padding(.horizontal)}
+            if codeLanguage.resolved(for:first?.name ?? "") != .plain && content.utf16.count>CodeSyntax.maximumUTF16{Text("长文件暂关闭语法着色和折叠，仍可编辑、查找与保存。").font(.caption).foregroundStyle(.secondary).padding(.horizontal)}
             FileTextEditor(text:$content,fileName:first?.name ?? "",readOnly:readOnly,findRequest:findRequest,language:codeLanguage,showLineNumbers:editorLineNumbers,fontSize:editorFontSize,undoRequest:undoRequest,redoRequest:redoRequest)
         }.toolbar {
             ToolbarItem(placement:.bottomBar){Button("查找",systemImage:"magnifyingglass"){findRequest+=1}}
