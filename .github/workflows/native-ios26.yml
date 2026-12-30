@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: mono-native-ios26-${{ github.ref }}
+  group: mono-native-ios26-separated-gates-v2-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   portable-contracts:
@@ -16,7 +16,7 @@ jobs:
         with: {persist-credentials: false}
       - name: File, PTY, monitoring, Docker, firewall and route contracts
         run: bash NativeiOS/Tools/portable.sh
-  simulator-and-device:
+  simulator:
     # Apple's iOS 26 SDK and Simulator are selected and asserted in ci.sh,
     # independently of the macOS host version. Keep the 26-only target.
     # Standard public Intel runners avoid the hosted arm64 capacity queue.
@@ -48,29 +48,90 @@ jobs:
           key: ${{ steps.package-cache.outputs.cache-primary-key }}
       - name: Compile SwiftUI app, widget and XCTest bundles with iOS 26 SDK
         run: bash NativeiOS/Tools/ci.sh compile
-      - name: Run native iPhone UI and unit tests against isolated loopback panel
-        run: bash NativeiOS/Tools/ci.sh test
+      - name: Confirm iPhone Simulator has completed boot
+        timeout-minutes: 6
+        run: bash NativeiOS/Tools/ci.sh boot
+      - name: Run native unit tests on iPhone
+        timeout-minutes: 16
+        run: bash NativeiOS/Tools/ci.sh unit
+      - name: Run native UI workflows against the signed isolated loopback panel
+        timeout-minutes: 38
+        run: bash NativeiOS/Tools/ci.sh ui
       - name: Extract actual simulator screenshots from XCResult
         if: always()
         run: bash NativeiOS/Tools/ci.sh evidence
-      - name: Build and validate unsigned arm64 iPhone package
-        run: bash NativeiOS/Tools/ci.sh device
       - name: Simulator results and logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: ios26-test-evidence
           path: |
-            NativeiOS/out/NativeTests.xcresult
+            NativeiOS/out/*.xcresult
             NativeiOS/out/packages.log
             NativeiOS/out/compile.log
-            NativeiOS/out/tests.log
+            NativeiOS/out/*-tests.log
             NativeiOS/out/device.log
             NativeiOS/out/native-linkage.txt
-            NativeiOS/out/fixture.log
+            NativeiOS/out/fixture-*.log
             NativeiOS/out/screens/
           if-no-files-found: warn
           retention-days: 7
+  device:
+    name: Compile and validate unsigned arm64 app in parallel
+    runs-on: macos-15-intel
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Generate native Apple project without booting another simulator
+        run: bash NativeiOS/Tools/ci.sh project
+      - name: Restore exact public SwiftPM repositories
+        uses: actions/cache/restore@v4
+        with:
+          path: NativeiOS/out/dd/SourcePackages/repositories
+          key: public-spm-mac-v1-${{ hashFiles('NativeiOS/project.yml', 'NativeiOS/Extensions.yml') }}
+      - name: Validate locked source and approve reviewed build tool
+        run: bash NativeiOS/Tools/ci.sh resolve-device
+      - name: Build and validate arm64 iPhone package from this checkout
+        run: bash NativeiOS/Tools/ci.sh device
+      # One verified source/job, one exact immutable cache key. This is a
+      # transient handoff, NOT a dependency or an install artifact for users.
+      - name: Stage this run’s unsigned package until simulator tests pass
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            NativeiOS/out/MonoDash-iOS26-unsigned.ipa
+            NativeiOS/out/SHA256.txt
+          key: native-ipa-stage-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+      - name: Device validation logs (no installable payload)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios26-arm64-validation-logs
+          path: |
+            NativeiOS/out/device.log
+            NativeiOS/out/native-linkage.txt
+          if-no-files-found: warn
+          retention-days: 7
+  verified-package:
+    name: Publish CI package only after both Apple builds and real tests pass
+    needs: [portable-contracts, simulator, device]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            NativeiOS/out/MonoDash-iOS26-unsigned.ipa
+            NativeiOS/out/SHA256.txt
+          key: native-ipa-stage-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          fail-on-cache-miss: true
+      - name: Recheck exact package bytes and ZIP integrity
+        working-directory: NativeiOS/out
+        run: |
+          test -s MonoDash-iOS26-unsigned.ipa
+          sha256sum -c SHA256.txt
+          unzip -tq MonoDash-iOS26-unsigned.ipa
       - name: Unsigned test build (not a Release)
         uses: actions/upload-artifact@v4
         with:

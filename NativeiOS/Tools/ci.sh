@@ -19,7 +19,7 @@ PY
 export DEVELOPER_DIR="$XCODE_PATH"
 common=(-project MonoNative.xcodeproj -scheme MonoNative -derivedDataPath "$PWD/out/dd")
 mkdir -p out
-prepare() {
+generate_project() {
 # Homebrew has no Intel bottle on Sequoia for recent XcodeGen releases.
 # Use upstream's checksum-pinned universal binary (x86_64 + arm64), not
 # a new cold source build or a third-party downloader on every ephemeral Mac.
@@ -32,8 +32,11 @@ if [[ -n "${GITHUB_ACTIONS:-}" ]] || ! command -v xcodegen >/dev/null; then
   export PATH="$tools/xcodegen/bin:$PATH"
 fi
 xcodegen --version; xcodebuild -version; xcodebuild -showsdks
-bash Tools/portable.sh
 xcodegen generate --spec project.yml
+}
+prepare() {
+generate_project
+bash Tools/portable.sh
 SIM=$(python3 - <<'PY'
 import json,subprocess
 def read(args):return json.loads(subprocess.check_output(['xcrun','simctl','list']+args+['--json']))
@@ -57,9 +60,10 @@ sim_id() {
   cat out/simulator.udid
 }
 resolve_packages() {
-  local sim; sim=$(sim_id)
+  local destination
+  if [[ ${1:-sim} == device ]]; then destination="generic/platform=iOS"; else destination="platform=iOS Simulator,id=$(sim_id)"; fi
   if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
-    xcodebuild "${common[@]}" -destination "platform=iOS Simulator,id=$sim" -resolvePackageDependencies | tee out/packages.log
+    xcodebuild "${common[@]}" -destination "$destination" -resolvePackageDependencies | tee out/packages.log
     python3 Tools/approve_swiftterm_plugin.py "$PWD/out/dd/SourcePackages/checkouts"
   fi
 }
@@ -70,22 +74,47 @@ compile_tests() {
   xcodebuild "${common[@]}" -destination "platform=iOS Simulator,id=$sim" -parallel-testing-enabled NO \
     'OTHER_SWIFT_FLAGS=$(inherited) -continue-building-after-errors' build-for-testing | tee out/compile.log
 }
-run_tests() {
+wait_for_boot() {
   local sim; sim=$(sim_id)
-  xcrun simctl bootstatus "$sim" -b
-python3 Tools/panel_fixture.py >out/fixture.log 2>&1 & FIXTURE=$!
-trap 'kill "$FIXTURE" 2>/dev/null || true' EXIT
-for i in $(seq 1 40); do if curl -fsS http://127.0.0.1:18437/health >/dev/null; then break; fi; sleep 0.25; done
-curl -fsS http://127.0.0.1:18437/health
-
-  xcodebuild "${common[@]}" -destination "platform=iOS Simulator,id=$sim" -parallel-testing-enabled NO -resultBundlePath "$PWD/out/NativeTests.xcresult" test-without-building | tee out/tests.log
+  # An unavailable runner must not leave CI indefinitely silent at bootstatus.
+  python3 - "$sim" <<'PY_SIM_BOOT'
+import subprocess,sys
+sim=sys.argv[1]
+try:
+    subprocess.run(["xcrun","simctl","bootstatus",sim,"-b"],timeout=300,check=True)
+except (subprocess.TimeoutExpired,subprocess.CalledProcessError):
+    subprocess.run(["xcrun","simctl","list","devices","booted"],timeout=30)
+    print("Simulator failed to reach booted+ready within five minutes.",file=sys.stderr)
+    raise SystemExit(1)
+PY_SIM_BOOT
+}
+run_tests() {
+  local suite="$1" sim allowance bundle target output; sim=$(sim_id)
+  case "$suite" in
+    unit) allowance=120; bundle=NativeUnit; target=MonoNativeTests; output=unit ;;
+    ui) allowance=360; bundle=NativeUI; target=MonoNativeUITests; output=ui ;;
+    *) echo "Unknown test suite: $suite" >&2; return 64 ;;
+  esac
+  python3 Tools/panel_fixture.py >"out/fixture-$suite.log" 2>&1 & FIXTURE=$!
+  trap 'kill "$FIXTURE" 2>/dev/null || true' EXIT
+  for i in $(seq 1 40); do if curl -fsS http://127.0.0.1:18437/health >/dev/null; then break; fi; sleep 0.25; done
+  curl -fsS http://127.0.0.1:18437/health
+  echo "Starting $suite on the prepared real iPhone Simulator; coverage enabled."
+  xcodebuild "${common[@]}" -destination "platform=iOS Simulator,id=$sim" \
+    -parallel-testing-enabled NO -test-timeouts-enabled YES \
+    -default-test-execution-time-allowance "$allowance" -maximum-test-execution-time-allowance "$allowance" \
+    "-only-testing:$target" -resultBundlePath "$PWD/out/$bundle.xcresult" \
+    test-without-building 2>&1 | tee "out/$output-tests.log"
   kill "$FIXTURE" 2>/dev/null || true
   trap - EXIT
 }
 export_evidence() {
-  if [[ -d out/NativeTests.xcresult ]]; then
-    xcrun xcresulttool export attachments --path "$PWD/out/NativeTests.xcresult" --output-path "$PWD/out/screens" || true
-  fi
+  for b in NativeUnit NativeUI NativeTests; do
+    if [[ -d "out/$b.xcresult" ]]; then
+      mkdir -p "$PWD/out/screens/$b"
+      xcrun xcresulttool export attachments --path "$PWD/out/$b.xcresult" --output-path "$PWD/out/screens/$b" || true
+    fi
+  done
 }
 package_device() {
 xcodebuild "${common[@]}" -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build | tee out/device.log
@@ -114,12 +143,17 @@ PY_VERIFY_APP
 
 }
 case "$stage" in
+  project) generate_project ;;
   prepare) prepare ;;
   resolve) resolve_packages ;;
+  resolve-device) resolve_packages device ;;
   compile) compile_tests ;;
-  test) run_tests ;;
+  boot) wait_for_boot ;;
+  unit) run_tests unit ;;
+  ui) run_tests ui ;;
+  test) wait_for_boot; run_tests unit; run_tests ui ;;
   evidence) export_evidence ;;
   device) package_device ;;
-  all) prepare; resolve_packages; compile_tests; run_tests; export_evidence; package_device ;;
-  *) echo "Usage: $0 [prepare|resolve|compile|test|evidence|device|all]" >&2; exit 64 ;;
+  all) prepare; resolve_packages; compile_tests; wait_for_boot; run_tests unit; run_tests ui; export_evidence; package_device ;;
+  *) echo "Usage: $0 [project|prepare|resolve|resolve-device|compile|boot|unit|ui|test|evidence|device|all]" >&2; exit 64 ;;
 esac
