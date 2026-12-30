@@ -279,7 +279,7 @@ struct FileTextEditor:UIViewRepresentable {
                 button.accessibilityIdentifier="fileEditor.fold.\(row.line)"
                 button.tag=row.line
                 button.addTarget(self,action:#selector(togglePressed(_:)),for:.touchUpInside)
-                addSubview(button);controls[line]=button
+                addSubview(button);controls[row.line]=button
             }
             let collapsed=owner.collapsedLines.contains(row.line)
             button.setImage(UIImage(systemName:collapsed ? "chevron.right":"chevron.down",withConfiguration:UIImage.SymbolConfiguration(pointSize:11,weight:.semibold)),for:.normal)
