@@ -20,7 +20,17 @@ export DEVELOPER_DIR="$XCODE_PATH"
 common=(-project MonoNative.xcodeproj -scheme MonoNative -derivedDataPath "$PWD/out/dd")
 mkdir -p out
 prepare() {
-if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
+# Homebrew has no Intel bottle on Sequoia for recent XcodeGen releases.
+# Use upstream's checksum-pinned universal binary (x86_64 + arm64), not
+# a new cold source build or a third-party downloader on every ephemeral Mac.
+if [[ -n "${GITHUB_ACTIONS:-}" ]] || ! command -v xcodegen >/dev/null; then
+  local tools="$PWD/out/project-tools"; mkdir -p "$tools"
+  curl --proto '=https' --tlsv1.2 --connect-timeout 15 --retry 2 --max-time 100 -fsSL \
+    'https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip' -o "$tools/xcodegen.zip"
+  printf '%s  %s\n' '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b' "$tools/xcodegen.zip" | shasum -a 256 -c -
+  /usr/bin/unzip -qo "$tools/xcodegen.zip" -d "$tools"
+  export PATH="$tools/xcodegen/bin:$PATH"
+fi
 xcodegen --version; xcodebuild -version; xcodebuild -showsdks
 bash Tools/portable.sh
 xcodegen generate --spec project.yml
