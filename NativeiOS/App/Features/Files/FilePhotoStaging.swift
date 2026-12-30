@@ -6,7 +6,16 @@ import CoreTransferable
 import UniformTypeIdentifiers
 
 struct FileUploadDraft:Identifiable {
-    let id=UUID(), urls:[URL],destination:String,cleanupRoot:URL?
+    let id: UUID
+    let urls: [URL]
+    let destination: String
+    let cleanupRoot: URL?
+    init(urls: [URL], destination: String, cleanupRoot: URL?) {
+        self.id = UUID()
+        self.urls = urls
+        self.destination = destination
+        self.cleanupRoot = cleanupRoot
+    }
 }
 private struct StagedPhoto:Transferable {
     let url:URL
