@@ -51,6 +51,8 @@ struct FileTextEditor:UIViewRepresentable {
         var parent:FileTextEditor,lastFind=0,lastUndo=0,lastRedo=0
         private var refreshTask:Task<Void,Never>?
         private var refreshID=UUID()
+        private var applyingHighlight=false
+        private var hasHighlightedText=false
         init(_ p:FileTextEditor){parent=p}
         func configure(_ host:NativeCodeEditor){
             let view=host.editor
@@ -62,6 +64,7 @@ struct FileTextEditor:UIViewRepresentable {
             host.font=font;host.numbersEnabled=parent.showLineNumbers
         }
         func textViewDidChange(_ textView:UITextView){
+            guard !applyingHighlight else{return}
             parent.text=textView.text
             guard let host=textView.superview as? NativeCodeEditor else{return}
             let source=textView.text ?? ""
@@ -69,7 +72,7 @@ struct FileTextEditor:UIViewRepresentable {
             refresh(host,immediate:false)
         }
         func scrollViewDidScroll(_ scrollView:UIScrollView){(scrollView.superview as? NativeCodeEditor)?.redrawGutter()}
-        func textViewDidChangeSelection(_ textView:UITextView){if let host=textView.superview as? NativeCodeEditor {host.redrawGutter();if parent.showLineNumbers && host.lineIndex==nil && textView.markedTextRange==nil && refreshTask==nil {refresh(host,immediate:false)}}}
+        func textViewDidChangeSelection(_ textView:UITextView){guard !applyingHighlight else{return};if let host=textView.superview as? NativeCodeEditor {host.redrawGutter();if parent.showLineNumbers && host.lineIndex==nil && textView.markedTextRange==nil && refreshTask==nil {refresh(host,immediate:false)}}}
         func textViewDidEndEditing(_ textView:UITextView){if let host=textView.superview as? NativeCodeEditor{refresh(host,immediate:true)}}
         func cancel(){refreshID=UUID();refreshTask?.cancel();refreshTask=nil}
         func refresh(_ host:NativeCodeEditor,immediate:Bool){
@@ -80,17 +83,37 @@ struct FileTextEditor:UIViewRepresentable {
                 if !immediate {try? await Task.sleep(for:.milliseconds(100))}
                 guard let host, !Task.isCancelled,host.editor.markedTextRange == nil,host.editor.text==snapshot else{return}
                 host.lineIndex=numbers ? CodeLineIndex(snapshot):nil
-                let manager=host.editor.layoutManager,count=snapshot.utf16.count
-                if count>0 {
-                    let all=NSRange(location:0,length:count)
-                    // TextKit temporary rendering attributes are not part of text storage or Undo history.
-                    manager.removeTemporaryAttribute(.foregroundColor,forCharacterRange:all)
-                    for token in CodeSyntax.tokens(snapshot,mode:mode) {
-                        manager.addTemporaryAttribute(.foregroundColor,value:Self.color(token.style),forCharacterRange:token.range)
-                    }
-                }
+                self?.applyHighlight(CodeSyntax.tokens(snapshot,mode:mode),to:host.editor)
                 host.redrawGutter()
             }
+        }
+        /// UIKit's TextKit 1 NSLayoutManager has no AppKit temporary-attribute API.
+        /// Edit only the foreground-color runs on NSTextStorage, never its source characters.
+        /// Keeping editing group, selection, scroll, typing state and undo registration separate
+        /// prevents re-tokenization from becoming a user edit.
+        private func applyHighlight(_ tokens:[CodeToken],to view:UITextView) {
+            guard !applyingHighlight,view.markedTextRange==nil else{return}
+            let storage=view.textStorage,count=storage.length
+            guard count>0 else{hasHighlightedText=false;return}
+            guard hasHighlightedText || !tokens.isEmpty else{return}
+            let selection=view.selectedRange,offset=view.contentOffset
+            var typing=view.typingAttributes
+            typing[.foregroundColor]=UIColor.label
+            let undo=view.undoManager
+            let wasRegistering=undo?.isUndoRegistrationEnabled == true
+            applyingHighlight=true
+            if wasRegistering{undo?.disableUndoRegistration()}
+            defer{if wasRegistering{undo?.enableUndoRegistration()};applyingHighlight=false}
+            storage.beginEditing()
+            storage.addAttribute(.foregroundColor,value:UIColor.label,range:NSRange(location:0,length:count))
+            for token in tokens where token.range.location>=0 && NSMaxRange(token.range)<=count {
+                storage.addAttribute(.foregroundColor,value:Self.color(token.style),range:token.range)
+            }
+            storage.endEditing()
+            if view.selectedRange != selection{view.selectedRange=selection}
+            if view.contentOffset != offset{view.setContentOffset(offset,animated:false)}
+            if view.typingAttributes[.foregroundColor] as? UIColor != UIColor.label{view.typingAttributes=typing}
+            hasHighlightedText = !tokens.isEmpty
         }
         private static func color(_ style:CodeTokenStyle)->UIColor {
             switch style {

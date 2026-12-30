@@ -157,6 +157,7 @@ private struct MonoAbout:View {
                 NativeLicenseLink(name: "Mono Dash · GPL-3.0", resource: "MonoDash-GPL")
                 NativeLicenseLink(name: "SwiftTerm · MIT", resource: "SwiftTerm-LICENSE")
                 NativeLicenseLink(name: "RevenueCat · MIT", resource: "RevenueCat-MIT")
+                NativeLicenseLink(name: "swift-png · h · swift-argument-parser", resource: "SwiftPackages-Notices")
             }
         }.navigationTitle("关于")
     }

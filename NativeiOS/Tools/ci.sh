@@ -103,7 +103,7 @@ assert not list(app.rglob('Flutter.framework')), 'Flutter engine present in nati
 assert not list(app.rglob('flutter_assets')), 'Flutter assets present in native package'
 deps=pathlib.Path('out/native-linkage.txt').read_text()
 assert 'Flutter.framework' not in deps
-for license in ('MonoDash-GPL.txt','RevenueCat-MIT.txt','SwiftTerm-LICENSE.txt'):
+for license in ('MonoDash-GPL.txt','RevenueCat-MIT.txt','SwiftTerm-LICENSE.txt','SwiftPackages-Notices.txt'):
  assert list(app.rglob(license)), 'Missing third-party notice: '+license
 print('Verified device architecture (arm64), iOS 26 minimum, native target and bundled licenses.')
 PY_VERIFY_APP

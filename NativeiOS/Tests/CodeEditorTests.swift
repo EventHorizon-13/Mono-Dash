@@ -51,7 +51,7 @@ import UIKit
 import SwiftUI
 
 final class NativeCodeEditorIntegrationTests:XCTestCase {
-    @MainActor func testTemporaryHighlightDoesNotChangeRealTextKitStorageOrSelection() async throws {
+    @MainActor func testHighlightDoesNotChangeRealTextKitSourceSelectionOrUndo() async throws {
         let source="{\"key\":true}\n"
         let model=FileTextEditor(text:.constant(source),fileName:"fixture.json",readOnly:false,findRequest:0)
         let host=NativeCodeEditor(frame:CGRect(x:0,y:0,width:320,height:400))
@@ -65,7 +65,14 @@ final class NativeCodeEditorIntegrationTests:XCTestCase {
         XCTAssertEqual(host.editor.text,source)
         XCTAssertEqual(host.editor.selectedRange,NSRange(location:1,length:5))
         XCTAssertEqual(host.lineIndex?.count,2)
-        XCTAssertNotNil(host.editor.layoutManager.temporaryAttribute(.foregroundColor,atCharacterIndex:2,effectiveRange:nil))
+        XCTAssertEqual(host.editor.textStorage.attribute(.foregroundColor,at:2,effectiveRange:nil) as? UIColor,UIColor.systemBlue)
+        XCTAssertEqual(host.editor.undoManager?.canUndo ?? false,undoBefore)
+        var plain=model;plain.language = .plain;coordinator.parent=plain
+        coordinator.refresh(host,immediate:true)
+        try await Task.sleep(for:.milliseconds(100))
+        XCTAssertEqual(host.editor.textStorage.attribute(.foregroundColor,at:2,effectiveRange:nil) as? UIColor,UIColor.label)
+        XCTAssertEqual(host.editor.text,source)
+        XCTAssertEqual(host.editor.selectedRange,NSRange(location:1,length:5))
         XCTAssertEqual(host.editor.undoManager?.canUndo ?? false,undoBefore)
         coordinator.cancel()
     }
