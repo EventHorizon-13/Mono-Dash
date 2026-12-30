@@ -3,7 +3,7 @@ import SwiftUI
 
 struct SnapshotHome:View {
     let api:PanelAPI;@State private var gen=0,mode:SysSnapshotMode?
-    var body:some View{SysPage(api:api,title:"系统快照",route:"settings/snapshot/search",filters:["info":"","orderBy":"createdAt","order":"descending"],searchKey:"info",generation:gen){r in NavigationLink {SysSnapshotDetail(api:api,row:r,changed:{gen+=1})}label:{SysListLabel(title:sysText(r["name"]),detail:"\(sysText(r["status"])) · \(sysText(r["createdAt"]))",symbol:"clock.arrow.circlepath")}}
+    var body:some View{SysPage(api:api,title:"系统快照",route:"settings/snapshot/search",filters:["info":"","orderBy":"createdAt","order":"null"],searchKey:"info",generation:gen){r in NavigationLink {SysSnapshotDetail(api:api,row:r,changed:{gen+=1})}label:{SysListLabel(title:sysText(r["name"]),detail:"\(sysText(r["status"])) · \(sysText(r["createdAt"]))",symbol:"clock.arrow.circlepath")}}
     .toolbar{Menu{Button("创建快照"){mode = .create};Button("同步已有快照"){mode = .sync}}label:{Image(systemName:"plus")}.accessibilityLabel("快照选项")}
     .sheet(item:$mode){m in NavigationStack{SysSnapshotForm(api:api,mode:m,changed:{gen+=1}).toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){mode=nil}}}}}}
 }
@@ -29,11 +29,14 @@ private struct SysSnapshotForm:View{
             }
             if mode == .create{
                 ForEach(groups.indices,id:\.self){i in let group=groups[i];let nodes=SysTree.flatten(tree?[group.0] as? [SysObject] ?? [])
-                    if !nodes.isEmpty {Section(group.1){ForEach(nodes.indices,id:\.self){j in let node=nodes[j];Toggle(isOn:Binding(get:{checks[group.0,default:[]].contains(node.id)},set:{on in if on{checks[group.0,default:[]].insert(node.id)}else{checks[group.0,default:[]].remove(node.id)}})){
+                    if !nodes.isEmpty {Section(group.1){ForEach(nodes.indices,id:\.self){j in let node=nodes[j];Toggle(isOn:Binding(get:{checks[group.0,default:[]].contains(node.id)},set:{on in if on{checks[group.0]=SysTree.toggle(node.id,on:true,in:tree?[group.0] as? [SysObject] ?? [],checked:checks[group.0,default:[]])}else{checks[group.0]=SysTree.toggle(node.id,on:false,in:tree?[group.0] as? [SysObject] ?? [],checked:checks[group.0,default:[]])}})){
                         SysListLabel(title:node.label,detail:sysNum(node.size).map{sysBytes($0)} ?? "")
                     }.disabled(node.disabled).padding(.leading,CGFloat(min(4,node.depth))*10)}}}
                 }
-                Section("附加内容"){ForEach(flagsSpec.indices,id:\.self){i in let f=flagsSpec[i];Toggle(f.1,isOn:Binding(get:{flags[f.0,default:false]},set:{flags[f.0]=$0}))}}
+                Section("附加内容"){ForEach(0..<2,id:\.self){i in let f=flagsSpec[i]; Toggle(f.1,isOn:Binding(get:{flags[f.0,default:false]},set:{flags[f.0]=$0}))}}
+                Section("日志"){Toggle("包含所有日志",isOn:Binding(get:{flagsSpec.dropFirst(2).allSatisfy{flags[$0.0,default:false]}},set:{new in for f in flagsSpec.dropFirst(2){flags[f.0]=new}}))
+                    ForEach(2..<flagsSpec.count,id:\.self){i in let f=flagsSpec[i]; Toggle(f.1,isOn:Binding(get:{flags[f.0,default:false]},set:{flags[f.0]=$0}))}
+                }
                 Section("选项"){TextField("描述（可选）",text:$desc);SecureField("快照密码（可选）",text:$secret);LabeledContent("超时（秒）"){TextField("秒数",text:$timeout).keyboardType(.numberPad).multilineTextAlignment(.trailing)}}
             }
             Button(mode == .create ? "开始创建":"同步快照"){
@@ -42,7 +45,7 @@ private struct SysSnapshotForm:View{
         }
     }.navigationTitle(mode == .create ? "创建快照":"同步快照").sysActions($pending).task(id:gen){await load()}}
     @MainActor func load()async{do{
-        let r=try await sysPath("GET","backups/options",api);guard let a=r as? [SysObject] else{throw SysError.shape};accounts=a
+        let r=try await sysPath("POST","backups/search",api,["page":1,"pageSize":100,"type":"","name":""]);accounts=try sysRows(r)
         if mode == .create {let d=try sysObj(await sysPath("GET","settings/snapshot/load",api)); tree=d
             for (k,_) in groups {checks[k]=Set(SysTree.flatten(d[k] as? [SysObject] ?? []).filter{$0.selected}.map{$0.id})}
             for (k,_) in flagsSpec{flags[k]=(d[k] as? Bool) ?? (k=="withDockerConf")}
@@ -52,7 +55,7 @@ private struct SysSnapshotForm:View{
         guard !chosen.isEmpty,chosen.contains(download) else{throw SysError.invalid("选择有效的备份账号。")}
         if mode == .sync{_=try await sysPath("POST","settings/snapshot/import",api,["backupAccountID":download]);return}
         guard let tree,let secs=Int(timeout),secs>0 else{throw SysError.invalid("需要快照配置及正数超时。")}
-        var p:SysObject=["id":0,"taskID":UUID().uuidString,"sourceAccountIDs":chosen.sorted().map(String.init).joined(separator:","),"downloadAccountID":download,"description":desc,"secret":secret,"timeout":secs,"ignoreFiles":tree["ignoreFiles"] as? [String] ?? []]
+        var p:SysObject=["id":0,"taskID":UUID().uuidString,"sourceAccountIDs":chosen.sorted().map(String.init).joined(separator:","),"downloadAccountID":download,"description":desc.trimmingCharacters(in:.whitespacesAndNewlines),"secret":secret,"timeout":secs,"ignoreFiles":tree["ignoreFiles"] as? [String] ?? []]
         for (k,_) in groups{p[k]=SysTree.apply(tree[k] as? [SysObject] ?? [],checks[k,default:[]])};for(k,_)in flagsSpec{p[k]=flags[k,default:false]}
         _=try await sysPath("POST","settings/snapshot",api,p)
     }
@@ -76,4 +79,3 @@ private struct SysSnapshotDetail:View{
         _=try await sysPath("POST","settings/snapshot/"+action,api,p);changed();dismiss()
     }}
 }
-

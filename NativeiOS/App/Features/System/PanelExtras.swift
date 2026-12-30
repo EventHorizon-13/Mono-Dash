@@ -13,9 +13,9 @@ struct SysPanelAPIInfo:View{
                 let key=try ServerStore().key(for:api.server.id)
                 UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier:key]],options:[.localOnly:true,.expirationDate:Date().addingTimeInterval(60)]);copied=true
             }}.disabled(masked.isEmpty)
-        } header:{Text("本机凭据")} footer:{Text("密钥和权限由服务器管理。此处不会重置远程密钥。")}
+        } header:{Text("本机凭据")} footer:{Text("与上游一致，只显示本机连接密钥。启用接口、权限、IP 白名单、有效期和重置密钥请在 1Panel 网页面板设置。")}
     }.privacySensitive().navigationTitle("API 接口").sysActions($pending).task{do{
-        let key=try ServerStore().key(for:api.server.id);masked=key.count>8 ? "\(key.prefix(3))••••\(key.suffix(3))":"••••••••";err=nil
+        let key=try ServerStore().key(for:api.server.id);masked=key.count>8 ? "\(key.prefix(4))••••\(key.suffix(4))":"••••••••";err=nil
     }catch{err=error.localizedDescription}}}
 }
 struct SysPanelAbout:View{
@@ -29,4 +29,3 @@ struct SysPanelAbout:View{
         }
     }.navigationTitle("关于 1Panel")}
 }
-

@@ -4,6 +4,10 @@ import ActivityKit
 import WidgetKit
 
 @MainActor enum NativeWidgetBridge {
+    static var available:Bool {
+        guard let group=Bundle.main.object(forInfoDictionaryKey:"MonoAppGroup") as? String,!group.isEmpty else{return false}
+        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier:group) != nil
+    }
     // Int identifiers are retained to preserve the original widget configuration format.
     static func refresh(store: ServerStore) {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "MonoAppGroup") as? String,
@@ -24,16 +28,29 @@ import WidgetKit
                 records.append(["id": id, "profileID": server.id.uuidString, "name": server.name, "displayName": server.name, "host": host,
                     "port": server.baseURL.port ?? (secure ? 443 : 80), "urlString": server.baseURL.absoluteString,
                     "isHttps": secure, "allowInsecureConnections": false, "sortIndex": i])
-                if let key = try? store.key(for: server.id) {
-                    try? PrivateItems.put(key.isEmpty ? nil : Data(key.utf8), key: "server_\(id)", service: "MonoDashServerWidget", group: access)
+                do {
+                    let key = try store.key(for:server.id)
+                    try PrivateItems.put(key.isEmpty ? nil:Data(key.utf8),key:"server_\(id)",service:"MonoDashServerWidget",group:access)
+                } catch {
+                    // An unconfigured or inaccessible local credential must
+                    // never leave an older shared credential usable by widgets.
+                    try? PrivateItems.put(nil,key:"server_\(id)",service:"MonoDashServerWidget",group:access)
                 }
             }
         }
         let active = Set(records.compactMap { $0["id"] as? Int })
-        for (tag, id) in Array(ids) where !active.contains(id) {
-            try? PrivateItems.put(nil, key: "server_\(id)", service: "MonoDashServerWidget", group: access)
-            ids.removeValue(forKey: tag)
+        let known=Set(store.servers.map{$0.id.uuidString})
+        for (tag,id) in Array(ids) where !active.contains(id) {
+            try? PrivateItems.put(nil,key:"server_\(id)",service:"MonoDashServerWidget",group:access)
+            // Hide private data but preserve widget-selected identifiers across
+            // a temporary lock/privacy setting. Remove only deleted profiles.
+            if !known.contains(tag) {ids.removeValue(forKey:tag)}
         }
+        let std = UserDefaults.standard
+        if allowed,std.bool(forKey:"mono.widget.headers"),let headers=try? NativeRequestPrefs.headers(),!headers.isEmpty,
+           let data=try? JSONEncoder().encode(headers) {
+            try? PrivateItems.put(data,key:"custom_headers",service:"MonoDashServerWidget",group:access)
+        } else {try? PrivateItems.put(nil,key:"custom_headers",service:"MonoDashServerWidget",group:access)}
         for cacheKey in ["server_widget_snapshots", "server_widget_errors"] {
             if let raw = udf.string(forKey: cacheKey)?.data(using: .utf8), let dict = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any] {
                 let clean = dict.filter { active.contains(Int($0.key) ?? -1) }
@@ -42,7 +59,6 @@ import WidgetKit
         }
         udf.set(ids, forKey: "native.int.ids"); udf.set(sequence, forKey: "native.int.sequence")
         if let data = try? JSONSerialization.data(withJSONObject: records) { udf.set(String(decoding: data, as: UTF8.self), forKey: "server_widget_servers") }
-        let std = UserDefaults.standard
         let settings: [String: Any] = ["requestTimeoutSeconds": std.object(forKey: "mono.timeout") as? Int ?? 60,
             "customHeaders": [String: String](), "appIconName": std.string(forKey: "mono.icon") ?? "default",
             "appLocaleCode": std.string(forKey: "mono.language") ?? ""]
@@ -51,6 +67,11 @@ import WidgetKit
     }
 }
 @MainActor enum NativeActivity {
+    private static var prepared=false
+    static func prepareOnLaunch() async {
+        guard !prepared else{return};prepared=true
+        await clear()
+    }
     private static var allowed: Bool { ActivityAuthorizationInfo().areActivitiesEnabled && UserDefaults.standard.object(forKey: "mono.live.enabled") as? Bool != false && !UserDefaults.standard.bool(forKey: "mono.lock.enabled") }
     static func beginTransfer(id: String, name: String, direction: String) async {
         guard allowed, !Activity<FileTransferActivityAttributes>.activities.contains(where: { $0.attributes.id == id }) else { return }
@@ -64,7 +85,7 @@ import WidgetKit
     }
     static func endTransfer(id: String, failed: Bool) async {
         guard let a = Activity<FileTransferActivityAttributes>.activities.first(where: { $0.attributes.id == id }) else { return }
-        var state = a.content.state; state.status = failed ? "failed" : "completed"; state.updatedAt = Date()
+        var state = a.content.state; state.status = failed ? (Task.isCancelled ? "cancelled":"failed") : "completed"; state.updatedAt = Date()
         if !failed { state.progress = 1 }; await a.end(ActivityContent(state: state, staleDate: nil), dismissalPolicy: .after(Date().addingTimeInterval(15)))
     }
     static func beginTerminal(id: String, title: String) async {

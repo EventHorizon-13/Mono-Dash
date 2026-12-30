@@ -36,7 +36,29 @@ final class FilesProtocolTests:XCTestCase {
         XCTAssertThrowsError(try FileTransferWire.validate(response(302)));XCTAssertThrowsError(try FileTransferWire.validate(response(403)))
         XCTAssertThrowsError(try FileTransferWire.validate(response(200),uploadJSON:Data(#"{"code":500,"message":"quota"}"#.utf8)))
         XCTAssertThrowsError(try FileTransferWire.validate(response(200),uploadJSON:Data("not json".utf8)))
+        XCTAssertThrowsError(try FileTransferWire.validate(response(200),uploadJSON:Data()))
         XCTAssertNoThrow(try FileTransferWire.validate(response(200),uploadJSON:Data(#"{"code":200}"#.utf8)))
+    }
+    func testFileTypesAndConditionalRecursion() throws {
+        for name in ["authorized_keys",".profile","index.php","makefile"] {XCTAssertTrue(try PanelFile(["name":name],in:"/srv").isText)}
+        let image=try PanelFile(["name":"drawing.svg","mimeType":"text/xml"],in:"/srv")
+        XCTAssertTrue(image.isImage);XCTAssertFalse(image.isText)
+        let fifo=try PanelFile(["name":"pipe.txt","mimeType":"text/plain","type":"fifo"],in:"/srv")
+        XCTAssertTrue(fifo.special);XCTAssertFalse(fifo.isText)
+        var search=FileSearchSpec();search.recursive=true
+        XCTAssertEqual(search.body(page:1)["containSub"] as? Bool,false)
+        search.query="x";XCTAssertEqual(search.body(page:1)["containSub"] as? Bool,true)
+        XCTAssertEqual(FilePaths.sumSizes([1,2,Int64.max]),Int64.max)
+    }
+    func testExplicitOverwriteFlagAndQuotedTerminalDirectory()throws {
+        let bytes=try FileTransferWire.multipart(Data([1]),name:"file",directory:"/a",index:0,chunks:1,chunked:false,boundary:"test",overwrite:true)
+        let text=String(decoding:bytes,as:UTF8.self)
+        XCTAssertTrue(text.contains("\"overwrite\"\r\n\r\ntrue\r\n"))
+        let path="/srv/hello's $(touch injected)"
+        let route=PanelTerminalTarget.hostDirectory(path:path)
+        XCTAssertEqual(route.routes.first,"/api/v2/hosts/terminal/local")
+        XCTAssertEqual(route.query(cols:80,rows:24)["command"],"clear && cd "+FilePaths.shellQuote(path))
+        XCTAssertEqual(FilePaths.shellQuote("a'b"),"'a'\\''b'")
     }
     func testTerminalRoutingAndResize() throws {
         XCTAssertEqual(PanelTerminalTarget.host.routes.first,"/api/v2/hosts/terminal/local")

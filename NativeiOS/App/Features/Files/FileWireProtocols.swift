@@ -24,6 +24,8 @@ enum FilePaths {
         let base = try absolute(path)
         return (base == "/" ? "/" : base + "/") + (try self.leaf(leaf))
     }
+    static func shellQuote(_ value: String) -> String { "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+    static func sumSizes(_ sizes:[Int64])->Int64 {sizes.reduce(0){sum,n in let (v,overflow)=sum.addingReportingOverflow(max(0,n));return overflow ? Int64.max:v}}
     static func parent(_ path: String) -> String {
         let parent = (path as NSString).deletingLastPathComponent
         return parent.isEmpty ? "/" : parent
@@ -31,7 +33,7 @@ enum FilePaths {
 }
 struct PanelFile: Identifiable, Hashable {
     let path: String, name: String, user: String, group: String, mode: String, modified: String, mime: String, linkPath: String
-    let directory: Bool, symlink: Bool, size: Int64, favorite: Int, share: String
+    let directory: Bool, symlink: Bool, special:Bool, size: Int64, favorite: Int, share: String
     var id: String { path }
     init(_ d: [String: Any], in parent: String = "/") throws {
         let raw = d["path"] as? String ?? ""
@@ -41,29 +43,31 @@ struct PanelFile: Identifiable, Hashable {
         mode = d["mode"] as? String ?? ""; modified = d["modTime"] as? String ?? ""
         mime = d["mimeType"] as? String ?? ""; linkPath = d["linkPath"] as? String ?? ""
         directory = d["isDir"] as? Bool ?? false; symlink = d["isSymlink"] as? Bool ?? false
-        size = (d["size"] as? NSNumber)?.int64Value ?? 0
+        let ft=(d["type"] as? String ?? "").lowercased();special=["fifo","pipe","socket","device","char","block","character","blockdevice","chardevice"].contains(ft)
+        size = max(0,(d["size"] as? NSNumber)?.int64Value ?? 0)
         favorite = d["favoriteID"] as? Int ?? 0; share = d["shareCode"] as? String ?? ""
     }
     var suffix: String { (name as NSString).pathExtension.lowercased() }
-    var isText: Bool { mime.hasPrefix("text/") || ["json","yaml","yml","toml","xml","conf","ini","md","txt","log","csv","sh","go","js","py","html","css","env","sql","swift","dockerfile"].contains(suffix) || ["Dockerfile","Makefile",".env",".gitignore"].contains(name) }
-    var symbol: String { directory ? "folder" : symlink ? "link" : mime.hasPrefix("image/") ? "photo" : isText ? "doc.text" : "doc" }
+    var isText: Bool { !directory && !special && !isImage && (mime.hasPrefix("text/") || ["json","yaml","yml","toml","xml","conf","ini","md","txt","log","csv","sh","go","js","py","html","css","env","sql","swift","dockerfile","php"].contains(suffix) || ["dockerfile","makefile","authorized_keys"].contains(name.lowercased()) || name.hasPrefix(".")) }
+    var isImage: Bool { !directory && !special && (mime.hasPrefix("image/") || ["jpg","jpeg","png","gif","webp","bmp","svg","ico"].contains(suffix)) }
+    var symbol: String { directory ? "folder" : special ? "hifispeaker" : symlink ? "link" : isImage ? "photo" : isText ? "doc.text" : "doc" }
     var sizeLabel: String { ByteCountFormatter.string(fromByteCount: size, countStyle: .file) }
 }
 struct FileSearchSpec: Equatable {
     var path = "/", query = "", hidden = true, recursive = false, sort = "name", descending = false
     func body(page: Int) -> [String: Any] {
         ["path": path, "expand": true, "showHidden": hidden, "page": page, "pageSize": 100, "search": query,
-         "containSub": recursive, "sortBy": sort, "sortOrder": descending ? "descending" : "ascending"]
+         "containSub": recursive && !query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty, "sortBy": sort, "sortOrder": descending ? "descending" : "ascending"]
     }
 }
 
 enum FileTransferWire {
     static let singleLimit = 10 * 1024 * 1024, chunkSize = 5 * 1024 * 1024
-    static func multipart(_ bytes: Data, name: String, directory: String, index: Int, chunks: Int, chunked: Bool, boundary: String) throws -> Data {
+    static func multipart(_ bytes: Data, name: String, directory: String, index: Int, chunks: Int, chunked: Bool, boundary: String, overwrite:Bool=false) throws -> Data {
         let name = try FilePaths.leaf(name)
         var data = Data()
         func line(_ s: String) { data.append(Data((s + "\r\n").utf8)) }
-        var fields = [("path",directory),("overwrite","false")]
+        var fields = [("path",directory),("overwrite",overwrite ? "true":"false")]
         if chunked { fields += [("filename",name),("chunkIndex","\(index)"),("chunkCount","\(chunks)")] }
         for (key, value) in fields {
             line("--" + boundary); line("Content-Disposition: form-data; name=\"\(key)\""); line(""); line(value)
@@ -76,7 +80,7 @@ enum FileTransferWire {
     static func validate(_ response: URLResponse, uploadJSON: Data? = nil) throws {
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         guard (200..<300).contains(http.statusCode) else { throw FileDeskError.message("服务器返回 HTTP \(http.statusCode)") }
-        if let data = uploadJSON, !data.isEmpty {
+        if let data = uploadJSON {
             guard let value = try JSONSerialization.jsonObject(with:data) as? [String:Any], let code = value["code"] as? Int else {
                 throw FileDeskError.message("服务器没有确认上传成功")
             }
@@ -86,15 +90,16 @@ enum FileTransferWire {
 }
 
 enum PanelTerminalTarget: Hashable {
-    case host, container(id:String,user:String,command:String), database(type:String,name:String)
+    case host, hostDirectory(path:String), container(id:String,user:String,command:String), database(type:String,name:String)
     var title:String {
-        switch self {case .host:return "主机终端";case let .container(id,_,_):return id;case let .database(_,name):return name}
+        switch self {case .host:return "主机终端";case .hostDirectory(let path):return path;case let .container(id,_,_):return id;case let .database(_,name):return name}
     }
-    var routes:[String] {self == .host ? ["/api/v2/hosts/terminal/local","/api/v2/hosts/terminal"] : ["/api/v2/hosts/terminal/container","/api/v2/containers/exec"]}
+    var routes:[String] {switch self {case .host,.hostDirectory: return ["/api/v2/hosts/terminal/local","/api/v2/hosts/terminal"];default:return ["/api/v2/hosts/terminal/container","/api/v2/containers/exec"]}}
     func query(cols:Int,rows:Int)->[String:String] {
         var q=["cols":String(max(2,cols)),"rows":String(max(2,rows)),"operateNode":"local"]
         switch self {
         case .host:q.merge(["source":"host","containerid":"","user":"root","command":"/bin/bash"]){_,n in n}
+        case let .hostDirectory(path):q.merge(["source":"host","containerid":"","user":"root","command":"clear && cd "+FilePaths.shellQuote(path)]){_,n in n}
         case let .container(id,user,command):q.merge(["source":"container","containerid":id,"user":user,"command":command]){_,n in n}
         case let .database(type,name):
             if type.lowercased().contains("redis"){q.merge(["source":type,"name":name,"from":"local"]){_,n in n}}
@@ -126,4 +131,3 @@ struct RemoteProgress {
         ratio=min(1,max(0,percent.map{$0/100} ?? (total>0 ? Double(written)/Double(total):0)))
     }
 }
-

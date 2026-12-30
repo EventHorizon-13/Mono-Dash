@@ -29,6 +29,11 @@ final class ServicesContractsTests: XCTestCase {
         XCTAssertEqual(v["webSiteGroupID"] as? Int,4); XCTAssertEqual(v["webSiteGroupId"] as? Int,4)
         XCTAssertEqual((v["domains"] as? [SvcData])?.map{SvcValues.text($0["domain"])},["one.example","two.example"])
         XCTAssertNil(v["domainsText"]); XCTAssertNotNil(UUID(uuidString:SvcValues.text(v["taskID"])))
+        XCTAssertEqual((v["appinstall"] as? SvcData)?["appDetailId"] as? Int,0)
+        XCTAssertEqual(v["runtimeID"] as? Int,0);XCTAssertEqual(v["proxyProtocol"] as? String,"http://")
+        let runtime:SvcData=["alias":"runtime","listen":80,"domainsText":"example.invalid","runtimeID":"23","port":9000]
+        XCTAssertEqual((try WebWire.site(runtime,kind:"runtime"))["runtimeID"] as? Int,23)
+        XCTAssertThrowsError(try WebWire.site(runtime.merging(["runtimeID":"0"]){_,n in n},kind:"runtime"))
         XCTAssertThrowsError(try WebWire.domain("https://one.example/path",80))
         XCTAssertThrowsError(try WebWire.domain("one.example",65536))
         let tunnel=try WebWire.site(["alias":"internal","targets":"db.internal:5432","streamPorts":"13306","udp":false],kind:"stream")

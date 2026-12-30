@@ -16,6 +16,7 @@ import Security
     private init() {
         let saved = UserDefaults.standard.bool(forKey: "mono.lock.enabled") || ((try? PrivateItems.read("lock.verifier")) != nil)
         enabled = saved; locked = saved
+        if saved {UserDefaults.standard.set(true,forKey:"mono.lock.enabled")}
     }
     static func isPIN(_ text: String) -> Bool {
         text.utf8.count == 6 && text.utf8.allSatisfy { (48...57).contains($0) }
@@ -93,7 +94,10 @@ struct MonoPrivacyGate<Content: View>: View {
     @AppStorage("mono.language") private var language = ""
     @State private var pin = ""
     @State private var iconWarning: String?
+    @State private var promptedBiometric=false
+    @State private var feedbackColor=Color.secondary
     @AppStorage("mono.lock.hiddenCount") private var hiddenCount = false
+    @AppStorage("mono.lock.misleadingFeedback") private var misleading=false
     var body: some View {
         ZStack {
             // Remove the root on lock rather than just paint over presented UIKit sheets.
@@ -103,7 +107,16 @@ struct MonoPrivacyGate<Content: View>: View {
                     Text("Mono Dash 已锁定").font(.title2.bold())
                     SecureField("六位应用密码", text: $pin).textFieldStyle(.roundedBorder).keyboardType(.numberPad)
                         .overlay { if hiddenCount && !pin.isEmpty { RoundedRectangle(cornerRadius: 7).fill(Color(uiColor:.secondarySystemBackground)).overlay { Image(systemName:"lock.fill").foregroundStyle(.secondary) }.allowsHitTesting(false).accessibilityHidden(true) } }
-                        .frame(maxWidth: 220).onChange(of: pin) { _, p in if p.count == 6 { lock.unlock(p); pin = "" } }
+                        .overlay(alignment:.trailing) {
+                            if misleading && !pin.isEmpty {Circle().fill(feedbackColor).frame(width:9,height:9).padding(.trailing,12).allowsHitTesting(false).accessibilityHidden(true)}
+                        }
+                        .frame(maxWidth:220).onChange(of:pin) {_,p in
+                            let cleaned=String(p.filter{$0.isASCII && $0.isNumber}.prefix(6))
+                            if p != cleaned {pin=cleaned;return}
+                            if misleading {feedbackColor=Bool.random() ? .green:.red}
+                            else if p.count==6 {lock.unlock(p);pin=""}
+                        }
+                    if misleading {Button("解锁"){lock.unlock(pin);pin=""}.buttonStyle(.glassProminent).disabled(pin.count != 6)}
                     if UserDefaults.standard.bool(forKey: "mono.lock.bio"), lock.biometricAvailable {
                         Button("使用生物识别解锁", systemImage: "faceid") { Task { await lock.bio() } }
                     }
@@ -116,8 +129,22 @@ struct MonoPrivacyGate<Content: View>: View {
         }
         .environment(\.locale, language.isEmpty ? .autoupdatingCurrent : Locale(identifier: language))
         .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
-        .onChange(of: phase) { _, new in if new == .background { pin = ""; lock.background() } }
-        .task { await NativePurchase.shared.start() }
+        .onChange(of:phase) {_,new in
+            if new == .background {pin="";promptedBiometric=false;lock.background()}
+            if new == .active {
+                promptBiometricsIfNeeded()
+                Task {await NativePurchase.shared.refresh()}
+            }
+        }
+        .onChange(of:lock.locked){_,locked in
+            promptedBiometric=false
+            if locked {promptBiometricsIfNeeded()}
+        }
+        .task {
+            await NativeActivity.prepareOnLaunch()
+            promptBiometricsIfNeeded()
+            await NativePurchase.shared.start()
+        }
         .task(id: "\(icon):\(systemScheme):\(phase == .active)") {
             guard phase == .active, UIApplication.shared.supportsAlternateIcons else { return }
             let wanted: String? = icon == "dark" || (icon == "adaptive" && systemScheme == .dark) ? "icon_dark" : nil
@@ -127,12 +154,18 @@ struct MonoPrivacyGate<Content: View>: View {
         }
         .alert("无法更改图标", isPresented: Binding(get: { iconWarning != nil }, set: { if !$0 { iconWarning = nil } })) { Button("好") { iconWarning = nil } } message: { Text(iconWarning ?? "") }
     }
+    private func promptBiometricsIfNeeded(){
+        guard phase == .active,lock.locked,!promptedBiometric,UserDefaults.standard.bool(forKey:"mono.lock.bio"),lock.biometricAvailable else{return}
+        promptedBiometric=true
+        Task {await lock.bio()}
+    }
 }
 struct MonoLockSettings: View {
     @ObservedObject var lock = MonoLock.shared
     @AppStorage("mono.lock.bio") var bio = false
     @AppStorage("mono.lock.widgets") var widgets = false
     @AppStorage("mono.lock.hiddenCount") var hiddenCount = false
+    @AppStorage("mono.lock.misleadingFeedback") var misleading=false
     @State private var old = ""; @State private var next = ""; @State private var confirm = ""
     @State private var status: String?
     var body: some View {
@@ -153,6 +186,8 @@ struct MonoLockSettings: View {
                 Section {
                     Toggle("生物识别解锁", isOn: $bio).disabled(!lock.biometricAvailable)
                     Toggle("隐藏已输入的密码位数", isOn: $hiddenCount)
+                    Toggle("随机颜色反馈",isOn:$misleading)
+                    if misleading {Text("为防止旁人判断，输入时随机显示红绿提示，仅按解锁后校验真实密码。").font(.footnote).foregroundStyle(.secondary)}
                     Toggle("锁定时允许小组件显示服务器", isOn: $widgets)
                     Button("立即锁定") { lock.background() }
                     Button("关闭应用锁", role: .destructive) { do { try lock.disable(old); old = ""; status = "已关闭。" } catch { status = error.localizedDescription } }

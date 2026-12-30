@@ -29,6 +29,35 @@ final class SystemFeaturesTests:XCTestCase {
         XCTAssertNil(sysNum("NaN"));XCTAssertNil(sysNum(Double.infinity));XCTAssertEqual(sysNum("34.25%"),34.25)
         XCTAssertEqual(sysText(NSNull()),"—");XCTAssertEqual(sysText(["one","two"]),"one, two");XCTAssertEqual(SysJob.parseIDs("8,9,wrong,-1,0"),[8,9])
     }
+    func testBackupUsesExistingVarsJsonInsteadOfErasingProviderSettings() throws {
+        let original:SysObject=["id":7,"varsJson":["endpointItem":"old.example.invalid","providerExtension":"keep"]]
+        let input=["name":" Cloud ","accessKey":" key ","credential":"opaque","endpoint":"new.example.invalid","region":"cn-east"]
+        try SysAccount.validateSave("S3",input)
+        let result=try SysAccount.payload("S3",input,original);let parsed=SysAccount.object(result["vars"])
+        XCTAssertEqual(parsed["endpoint"] as? String,input["endpoint"]);XCTAssertEqual(parsed["providerExtension"] as? String,"keep")
+        XCTAssertEqual(result["accessKey"] as? String,Data("key".utf8).base64EncodedString())
+        XCTAssertThrowsError(try SysAccount.validateSave("OneDrive",["name":"no token"]))
+        XCTAssertNoThrow(try SysAccount.validateSave("LOCAL",["name":"local"]))
+    }
+    func testAllSevenSelectableSchedulesPreserveWireExpressions() throws {
+        let examples=["0 2 * * *","23 15 * * 0","59 23 31 * *","12 * * * *","24 5 */3 * *","9 */6 * * *","@every 8m"]
+        for expr in examples {let parsed=SysSchedule.read(expr,custom:false);XCTAssertNotEqual(parsed.0,"自定义");XCTAssertEqual(try SysSchedule.expression(parsed.0,parsed.1),expr)}
+        let custom="0 1 * * MON-FRI";let parsed=SysSchedule.read(custom,custom:false);XCTAssertEqual(parsed.0,"自定义");XCTAssertEqual(try SysSchedule.expression(parsed.0,parsed.1),custom)
+        let forced=SysSchedule.read(examples[0],custom:true);XCTAssertEqual(forced.0,"自定义")
+        XCTAssertThrowsError(try SysSchedule.expression("每隔 N 小时",["minute":"2","interval":"25"]))
+    }
+    func testSnapshotSelectParentCascadesOnlyToEditableChildren(){
+        let roots:[SysObject]=[["id":"root","children":[["id":"a"],["id":"required","isDisable":true,"isCheck":true],["id":"b","children":[["id":"c"]]]]]]
+        let selected=SysTree.toggle("root",on:true,in:roots,checked:["required"])
+        XCTAssertEqual(selected,["root","a","required","b","c"])
+        let final=SysTree.toggle("root",on:false,in:roots,checked:selected)
+        XCTAssertEqual(final,["required"])
+    }
+    func testSecurityEntranceEnforcesSourceUICharacterAndLengthPolicy(){
+        XCTAssertTrue(SysPanelSettings.validEntrance("test123"));XCTAssertFalse(SysPanelSettings.validEntrance("1234"))
+        XCTAssertFalse(SysPanelSettings.validEntrance("/secure"));XCTAssertFalse(SysPanelSettings.validEntrance("汉字12345"))
+        XCTAssertTrue(SysPanelSettings.validEntrance(String(repeating:"a",count:116)));XCTAssertFalse(SysPanelSettings.validEntrance(String(repeating:"a",count:117)))
+    }
     func testAuthorizedServiceRequestOnSyntheticURLSession()async throws{
         let config=URLSessionConfiguration.ephemeral;config.protocolClasses=[SysTestTransport.self]
         let api=PanelAPI(server:PanelServer(name:"Fixture",baseURL:try XCTUnwrap(URL(string:"https://system-fixture.invalid"))),key:"synthetic-local-only",configuration:config)
@@ -50,4 +79,3 @@ private final class SysTestTransport:URLProtocol {
     }
     override func stopLoading(){}
 }
-

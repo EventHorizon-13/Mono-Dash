@@ -37,14 +37,17 @@ enum AppWire {
 struct AppsHome:View{
     let api:PanelAPI
     @State private var category=0, tag=""
+    @State private var dockerWarning:String?
     var body:some View{
         let installed=category != 0
         VStack(spacing:0){
             Picker("分类",selection:$category){Text("商店").tag(0);Text("已安装").tag(1);Text("可更新").tag(2)}.pickerStyle(.segmented).padding(.horizontal)
+            if installed,let dockerWarning{NavigationLink{ContainersHome(api:api)}label:{Label(dockerWarning,systemImage:"exclamationmark.triangle").font(.footnote).foregroundStyle(.orange).frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal).padding(.vertical,8)}}
             SvcPaged("应用商店",api,AppWire.root+(installed ? "/installed/search":"/search"),headline:["appName","name","key"],sub:installed ? ["version","status"]:["description","shortDescZh"],image:{r in AnyView(ServiceAppIcon(api:api,r:r))},body:{p,s in AppWire.search(p,s,installed:installed,updates:category==2,tag:tag)}){ r in
                 if installed{AppInstanceView(api:api,r:r)}else{StoreDetails(api:api,key:SvcValues.text(r["key"]))}
             }.id("\(category):\(tag)")
-        }.toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
+        }.task(id:category){if let raw=try? await api.request("GET","/api/v2/containers/docker/status"),let d=raw as? SvcData,let exists=d["isExist"] as? Bool,let active=d["isActive"] as? Bool{dockerWarning = !exists ? "未安装 Docker，前往容器管理":!active ? "Docker 尚未运行，前往容器管理":nil}}
+        .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
             NavigationLink("筛选标签"){SvcFetch(load:{try await api.request("GET",AppWire.root+"/tags")}){v in List{Button("全部"){tag=""};ForEach(Array(SvcValues.rows(v).enumerated()),id:\.offset){_,r in Button(SvcValues.first(r,["name","key"])){tag=SvcValues.text(r["key"])}}}}.navigationTitle("应用标签")}
             NavigationLink("商店设置"){StoreSettings(api:api)}
         }label:{Image(systemName:"ellipsis.circle")}}}
@@ -83,7 +86,7 @@ struct AppInstanceView:View{
     var body:some View{
         List{Section("实例"){SvcFacts(r,[("name","名称"),("appName","应用"),("version","版本"),("status","状态"),("message","说明"),("serviceName","服务"),("container","容器"),("httpPort","HTTP"),("httpsPort","HTTPS"),("path","路径")])
             NavigationLink("备份与恢复"){ServiceBackups(api:api,type:"app",name:SvcValues.text(r["name"]),detail:SvcValues.text(r["name"]))}
-            let container=SvcValues.first(r,["container","serviceName"]); if !container.isEmpty {NavigationLink("终端"){OpExec(api:api,id:container)}; NavigationLink("运行日志"){OpDockerLog(api:api,name:container,composePath:nil)}}
+            let container=SvcValues.first(r,["container","serviceName","name"]); if !container.isEmpty {NavigationLink("终端"){OpExec(api:api,id:container)}; NavigationLink("运行日志"){OpDockerLog(api:api,name:container,composePath:nil)}}
             if let path=r["path"] as? String,path.hasPrefix("/"){NavigationLink("打开安装目录"){FilesHome(api:api,initialPath:path)}}
             NavigationLink("安装日志"){SvcFetch(load:{try await SvcCompatibility.fileLog(api,type:"task",id:0,extra:["taskType":"App","taskOperate":"TaskInstall","resourceID":id])}){v in let data=v as? SvcData ?? [:];SvcText(title:"安装日志",value:(data["lines"] as? [String] ?? []).joined(separator:"\n"))}}
             NavigationLink("运行信息"){SvcFetch(load:{try await api.request("GET",AppWire.root+"/installed/info/\(id)")}){v in List{SvcFacts(v as? SvcData ?? [:],[("name","名称"),("version","版本"),("status","状态"),("container","容器"),("httpPort","HTTP"),("HttpPort","HTTP"),("composePath","Compose 路径"),("message","消息"),("appKey","应用标识")])}}.navigationTitle("运行信息")}
@@ -101,11 +104,12 @@ struct AppInstanceView:View{
 }
 struct AppParameters:View{
     let api:PanelAPI,id:Int
-    var body:some View{SvcFetch(load:{try await api.request("GET",AppWire.root+"/installed/params/\(id)")}){v in
+    var body:some View{SvcFetch(load:{var r=try await api.request("GET",AppWire.root+"/installed/params/\(id)") as? SvcData ?? [:];r["deviceLimit"]=try? await api.request("GET","/api/v2/containers/limit");return r}){v in
         let d=v as? SvcData ?? [:],s=d["params"] as? [SvcData] ?? []
         SvcEditor("参数设置",AppWire.fields(s,existing:true)+[
-            SvcField("containerName","容器名",.text,SvcValues.text(d["containerName"])),SvcField("allowPort","开放端口",.toggle,d["allowPort"] as? Bool == true ? "true":"false"),SvcField("restartPolicy","重启策略",.text,SvcValues.text(d["restartPolicy"])),SvcField("specifyIP","绑定地址",.text,SvcValues.text(d["specifyIP"])),SvcField("editCompose","使用自定义 Compose",.toggle,d["editCompose"] as? Bool==true ? "true":"false"),SvcField("dockerCompose","Compose",.longText,SvcValues.text(d["dockerCompose"]))],confirm:"更改设置可能导致容器重建。"){values in
-            var b=values.filter{!$0.key.hasPrefix("p:")};for k in ["cpuQuota","memoryLimit","memoryUnit","webUI"]{b[k]=d[k]};b["advanced"]=true;b["installId"]=id;b["params"]=AppWire.params(values,schema:s,existing:true)
+            SvcField("containerName","容器名",.text,SvcValues.text(d["containerName"])),SvcField("allowPort","开放端口",.toggle,d["allowPort"] as? Bool == true ? "true":"false"),SvcField("restartPolicy","重启策略",.choice(["always","unless-stopped","on-failure","no"]),SvcValues.first(d,["restartPolicy"]).isEmpty ? "always":SvcValues.text(d["restartPolicy"])),SvcField("cpuQuota","CPU 限额（0 为不限制）",.number,String(SvcValues.int(d["cpuQuota"]))),SvcField("memoryLimit","内存上限 MB（0 为不限制）",.number,String(SvcValues.int(d["memoryLimit"]))),SvcField("specifyIP","绑定地址",.text,SvcValues.text(d["specifyIP"])),SvcField("editCompose","使用自定义 Compose",.toggle,d["editCompose"] as? Bool==true ? "true":"false"),SvcField("dockerCompose","Compose",.longText,SvcValues.text(d["dockerCompose"]))],confirm:"更改设置可能导致容器重建。"){values in
+            let c=SvcValues.int(values["cpuQuota"]),m=SvcValues.int(values["memoryLimit"]),limit=d["deviceLimit"] as? SvcData ?? [:];guard c>=0,m>=0 else{throw SvcProblem("资源上限不能为负数。")};if !limit.isEmpty{guard c<=SvcValues.int(limit["cpu"]),m<=SvcValues.int(limit["memory"])/1_048_576 else{throw SvcProblem("CPU 或内存上限超出主机容量。")}}
+            var b=values.filter{!$0.key.hasPrefix("p:")};b["memoryUnit"]="MB";b["webUI"]=SvcValues.text(d["webUI"]);b["advanced"]=true;b["installId"]=id;b["params"]=AppWire.params(values,schema:s,existing:true)
             _=try await api.request("POST",AppWire.root+"/installed/params/update",body:b)
         }
     }}
@@ -131,7 +135,7 @@ struct StoreSettings:View{
         List{Section("默认选项"){ForEach(settings.indices,id:\.self){i in let (title,key,scope)=settings[i],enabled=(r[key] as? String=="Enable")
             NavigationLink{SvcEditor(title,[SvcField("enabled",title,.toggle,enabled ? "true":"false")]){b in _=try await api.request("POST","/api/v2/core/settings/apps/store/update",body:["scope":scope,"status":b["enabled"] as? Bool==true ? "Enable":"Disable"])}}label:{LabeledContent(title,value:enabled ? "开":"关")}
         }}
-            Section("同步"){ForEach(["remote","local"],id:\.self){s in SvcAction(s=="remote" ? "同步远程商店":"同步本地商店"){_=try await api.request("POST",AppWire.root+"/sync/"+s,body:["taskID":UUID().uuidString])}}}
+            Section("同步"){ForEach(["remote","local"],id:\.self){s in let title=s=="remote" ? "同步远程商店":"同步本地商店";NavigationLink(title){SvcJobEditor(api,title,[],confirm:"同步将更新服务器上的应用目录。"){_,job in _=try await api.request("POST",AppWire.root+"/sync/"+s,body:["taskID":job])}}}}
             NavigationLink("管理忽略列表"){SvcFetch(load:{try await api.request("GET",AppWire.root+"/ignored/detail")}){v in List{ForEach(Array(SvcValues.rows(v).enumerated()),id:\.offset){_,row in SvcAction("恢复 "+SvcValues.first(row,["name","version","ID"])){_=try await api.request("POST",AppWire.root+"/ignored/cancel",body:["id":SvcValues.int(row["ID"])])}}}}}
         }.navigationTitle("商店设置")
     }}

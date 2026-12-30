@@ -30,7 +30,7 @@ struct SysTargetList:View{
             switch kind{
             case "website":result=try await sysPath("POST","websites/options",api,[:])
             case "database":let valid=["mysql","mysql-cluster","mariadb","postgresql","postgresql-cluster","mongodb"];guard valid.contains(dbType) else{throw SysError.invalid("数据库类型不支持。")};result=try await sysPath("GET","databases/db/item/"+dbType,api)
-            case "app":result=try await sysPath("POST","apps/installed/search",api,["page":requestedPage,"pageSize":100,"name":"","tags":[],"update":false,"sync":false])
+            case "app":result=try await sysPath("POST","apps/installed/search",api,["page":requestedPage,"pageSize":100,"name":"","tags":[],"update":false,"sync":true])
             case "container":result=try await sysPath("POST","containers/search",api,["state":"all","page":requestedPage,"pageSize":100,"filters":"","orderBy":"createdAt","order":"null","excludeAppStore":false,"name":""])
             case "user":result=try await sysPath("GET","toolbox/device/users",api)
             default:throw SysError.invalid("未知资源类型")
@@ -53,4 +53,3 @@ struct SysTargetList:View{
         if requestedPage==page{busy=false}
     }
 }
-

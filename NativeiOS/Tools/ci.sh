@@ -50,4 +50,21 @@ mkdir -p out/Payload
 ditto out/dd/Build/Products/Release-iphoneos/MonoNative.app out/Payload/MonoNative.app
 test -f out/Payload/MonoNative.app/MonoNative
 test -d out/Payload/MonoNative.app/PlugIns/MonoNativeWidgets.appex
+# Check the packaged binary and deployment target, not just the project spec.
+xcrun lipo -verify_arch arm64 out/Payload/MonoNative.app/MonoNative
+xcrun otool -L out/Payload/MonoNative.app/MonoNative > out/native-linkage.txt
+python3 - <<'PY_VERIFY_APP'
+import pathlib, plistlib
+app=pathlib.Path('out/Payload/MonoNative.app')
+info=plistlib.loads((app/'Info.plist').read_bytes())
+assert info.get('MinimumOSVersion','').split('.')[0]=='26',info.get('MinimumOSVersion')
+assert info.get('CFBundleIdentifier'), 'Missing main target identifier'
+assert not list(app.rglob('Flutter.framework')), 'Flutter engine present in native package'
+assert not list(app.rglob('flutter_assets')), 'Flutter assets present in native package'
+deps=pathlib.Path('out/native-linkage.txt').read_text()
+assert 'Flutter.framework' not in deps
+for license in ('MonoDash-GPL.txt','RevenueCat-MIT.txt','SwiftTerm-LICENSE.txt'):
+ assert list(app.rglob(license)), 'Missing third-party notice: '+license
+print('Verified device architecture (arm64), iOS 26 minimum, native target and bundled licenses.')
+PY_VERIFY_APP
 (cd out && /usr/bin/zip -qry MonoDash-iOS26-unsigned.ipa Payload && shasum -a 256 MonoDash-iOS26-unsigned.ipa > SHA256.txt)

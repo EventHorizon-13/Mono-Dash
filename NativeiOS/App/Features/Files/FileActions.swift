@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import SwiftUI
+import UIKit
 struct FileActionScreen: View {
     @ObservedObject var store: FilesState
     let kind: FileSheetKind, files: [PanelFile]
@@ -19,6 +20,11 @@ struct FileActionScreen: View {
     @State private var users=[String]()
     @State private var groups=[String]()
     @State private var share:URL?
+    @State private var sharingEdit=true,protectedShare=false,knownSecret=true,removeUnknownPassword=false
+    @State private var expiryDescription=""
+    @State private var revokeShare=false
+    @State private var collisionPolicy="stop"
+    @State private var browse=false
     @State private var original=""
     @State private var content=""
     @State private var metadata=[String:String]()
@@ -40,7 +46,14 @@ struct FileActionScreen: View {
             else {Form {
                 if !files.isEmpty {Section("所选项目"){ForEach(files.prefix(5)) {f in Label(f.path,systemImage:f.symbol).font(.footnote).textSelection(.enabled)};if files.count>5 { Text("共 \(files.count) 项") }}}
                 inputs
-                if let share {Section("可访问此文件的链接") {ShareLink(item:share){Label("发送分享链接",systemImage:"square.and.arrow.up")};Text(share.absoluteString).font(.footnote).textSelection(.enabled)}}
+                if let share,!sharingEdit {Section("可访问此文件的链接") {
+                    Text(share.absoluteString).font(.footnote).textSelection(.enabled)
+                    if !expiryDescription.isEmpty {LabeledContent("有效期",value:expiryDescription)}
+                    if protectedShare {Label("需要提取密码",systemImage:"lock")}
+                    Button("复制链接及密码"){var text=share.absoluteString;if protectedShare && knownSecret && !secret.isEmpty{text += "\n提取密码："+secret};UIPasteboard.general.setItems([["public.utf8-plain-text":text]],options:[.localOnly:true,.expirationDate:Date().addingTimeInterval(300)])}
+                    ShareLink(item:share){Label("发送分享链接",systemImage:"square.and.arrow.up")}
+                    if !sharingEdit {Button("修改分享设置"){sharingEdit=true};Button("撤销分享",role:.destructive){revokeShare=true}}
+                }}
                 if kind == .details {Section {ForEach(metadata.keys.sorted(),id:\.self){ key in LabeledContent(key,value:metadata[key] ?? "").textSelection(.enabled)};Button("计算占用空间"){Task {await calculateSize()}}}}
                 if busy {ProgressView()}
             }}
@@ -48,19 +61,27 @@ struct FileActionScreen: View {
         .navigationTitle(kind.title).navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement:.cancellationAction){Button("关闭"){ if kind == .edit && original != content {discard=true} else {dismiss()} }}
-            if !management && kind != .details {ToolbarItem(placement:.confirmationAction){
-                Button(kind == .path ? "前往" : kind == .edit ? "保存":"确定"){
-                    if [.permissions,.edit,.move,.extract,.share].contains(kind){confirm=true}else{Task{await submit()}}
+            if !management && kind != .details && (kind != .share || sharingEdit) {ToolbarItem(placement:.confirmationAction){
+                Button(kind == .path ? "前往" : kind == .edit ? "保存":kind == .share ? "保存分享":"确定"){
+                    if [.permissions,.edit,.move,.extract,.share,.remote].contains(kind) || kind == .copy && collisionPolicy=="overwrite"{confirm=true}else{Task{await submit()}}
                 }.disabled(busy || !ready || (kind == .edit && content == original))
             }}
         }
         .interactiveDismissDisabled(busy || (kind == .edit && content != original))
         .task {await initial()}
+        .sheet(isPresented:$browse){NavigationStack{NativeDirectoryPicker(desk:store.desk,initial:destination){destination=$0;browse=false}}}
+        .confirmationDialog("撤销此分享？链接将失效。",isPresented:$revokeShare,titleVisibility:.visible){Button("撤销",role:.destructive){Task{await revoke()}};Button("取消",role:.cancel){}}
         .alert("操作未完成",isPresented:Binding(get:{failure != nil},set:{if !$0 {failure=nil}})){Button("好"){}} message:{Text(failure ?? "")}
         .confirmationDialog("放弃未保存的修改？",isPresented:$discard,titleVisibility:.visible){Button("放弃",role:.destructive){dismiss()};Button("继续编辑",role:.cancel){}}
-        .confirmationDialog("确认\(kind.title)？",isPresented:$confirm,titleVisibility:.visible){Button("确认"){Task{await submit()}};Button("取消",role:.cancel){}} message:{
-            Text(kind == .share ? "拥有此链接的人将可访问所选文件。" : kind == .permissions && recursive ? "将同时更改全部子项目的权限。" : kind == .extract ? "目标目录若有同名文件，可能被覆盖。":"将修改服务器上的所选项目。")
-        }
+        .confirmationDialog("确认\(kind.title)？",isPresented:$confirm,titleVisibility:.visible){Button("确认"){Task{await submit()}};Button("取消",role:.cancel){}} message:{Text(confirmationMessage)}
+    }
+    private var confirmationMessage:String {
+        if kind == .share {return "拥有此链接及提取密码（如果已设置）的人将可访问所选文件。"}
+        if kind == .remote {return "将由服务器访问所填地址并保存内容。"}
+        if [.copy,.move].contains(kind) && collisionPolicy=="overwrite" {return "服务器目标目录中的同名项目可能被替换。"}
+        if kind == .permissions && recursive {return "将同时更改全部子项目的权限。"}
+        if kind == .extract {return "目标目录若有同名文件，可能被覆盖。"}
+        return "将修改服务器上的所选项目。"
     }
     @ViewBuilder private var editor:some View {
         if !ready {if busy {ProgressView("读取文件…")}else {ContentUnavailableView {Label("无法读取文件",systemImage:"doc.badge.ellipsis")} actions:{Button("重试"){Task{await initial()}}}}}
@@ -75,22 +96,35 @@ struct FileActionScreen: View {
         case .create:Section {
             Picker("类型",selection:$createType){Text("文件").tag("file");Text("文件夹").tag("dir");Text("符号链接").tag("soft");Text("硬链接").tag("hard")}
             field("名称",$name);if ["soft","hard"].contains(createType){field("链接指向的绝对路径",$linkTarget)}
-            field("八进制权限",$mode)
+            field("八进制权限",$mode);permissionBits
         }.onChange(of:createType) {_,v in mode = v == "dir" ? "755":"644"}
         case .bundle:Section { Text("将在服务器 /tmp 下创建唯一的临时 ZIP，下载后仅清理本次临时文件，不更改原文件。可在“下载与传输”再次打开本机副本。").font(.subheadline).foregroundStyle(.secondary) }
         case .rename:Section {field("新名称",$name)}
-        case .copy,.move:Section {field("目标目录（绝对路径）",$destination);Text("目标已存在时不覆盖。").font(.footnote).foregroundStyle(.secondary)}
-        case .archive,.extract:Section {Picker("格式",selection:$format){ForEach(formats,id:\.self){Text($0).tag($0)}};if kind == .archive {field("压缩包名称（不含后缀）",$name)};field("目标目录",$destination);SecureField("密码（选填）",text:$secret)}
+        case .copy,.move:Section {field("目标目录（绝对路径）",$destination);Button("浏览服务器目录",systemImage:"folder"){browse=true};Picker("同名冲突处理",selection:$collisionPolicy){Text("停止，不覆盖").tag("stop");Text("跳过同名项目").tag("skip");if files.count==1 {Text("自动另取名称").tag("rename")};Text("覆盖（需确认）").tag("overwrite")}}
+        case .archive,.extract:Section {Picker("格式",selection:$format){ForEach(formats,id:\.self){Text($0).tag($0)}};if kind == .archive {field("压缩包名称（不含后缀）",$name)};field("目标目录",$destination);Button("浏览服务器目录",systemImage:"folder"){browse=true};SecureField("密码（选填）",text:$secret)}
         case .permissions:Section {
-            field("八进制权限，例如 644",$mode)
+            field("八进制权限，例如 644",$mode);permissionBits
             if users.isEmpty {field("所有者",$owner)}else {Picker("所有者",selection:$owner){ForEach(Array(Set(users + [owner])).sorted(),id:\.self){Text($0).tag($0)}}}
             if groups.isEmpty {field("用户组",$group)}else {Picker("用户组",selection:$group){ForEach(Array(Set(groups + [group])).sorted(),id:\.self){Text($0).tag($0)}}}
             Toggle("包括子目录和文件",isOn:$recursive)
         }
-        case .share: Section {Picker("有效期",selection:$expires){Text("1 小时").tag(60);Text("1 天").tag(1440);Text("7 天").tag(10080);Text("永久").tag(0)};SecureField("提取密码（选填）",text:$secret)}
-        case .remote:Section {field("HTTP 或 HTTPS 下载地址",$url).keyboardType(.URL);field("保存到服务器目录",$destination);field("文件名",$name)}
+        case .share: if sharingEdit {Section {Picker("有效期",selection:$expires){Text("1 小时").tag(60);Text("6 小时").tag(360);Text("1 天").tag(1440);Text("3 天").tag(4320);Text("7 天").tag(10080);Text("永久").tag(0)};SecureField("提取密码（选填）",text:$secret);if protectedShare && !knownSecret {Toggle("移除旧密码",isOn:$removeUnknownPassword);Text("服务器未返回原密码，更新分享时请填写新密码或明确选择移除。").font(.caption).foregroundStyle(.secondary)}}}
+        case .remote:Section {field("HTTP 或 HTTPS 下载地址",$url).keyboardType(.URL).onChange(of:url){_,v in if name.isEmpty,let link=URL(string:v),!link.lastPathComponent.isEmpty {name=link.lastPathComponent}};field("保存到服务器目录",$destination);Button("浏览服务器目录",systemImage:"folder"){browse=true};field("文件名",$name);NavigationLink("查看进行中的远程下载"){FileCollections(store:store,kind:.downloads).navigationTitle("下载与传输")}}
         case .path:Section {field("目录路径",$destination);Button("根目录"){destination="/"};Button("站点根目录"){Task{await websiteRoot()}}}
         default:EmptyView()
+        }
+    }
+    @ViewBuilder private var permissionBits:some View {
+        ForEach(0..<3){groupIndex in
+            HStack {
+                Text(["所有者","用户组","其他用户"][groupIndex]).font(.subheadline)
+                Spacer()
+                ForEach(0..<3){flag in
+                    let mask=1 << (8-groupIndex*3-flag)
+                    Toggle(["读","写","执行"][flag],isOn:Binding(get:{((Int(mode,radix:8) ?? 0)&mask) != 0},set:{enabled in let old=Int(mode,radix:8) ?? 0,n=enabled ? old|mask : old & ~mask;mode=String(format:"%03o",n)})).toggleStyle(.button)
+                        .accessibilityLabel(["所有者","用户组","其他用户"][groupIndex]+["读取","写入","执行"][flag])
+                }
+            }
         }
     }
     private func field(_ title:String,_ value:Binding<String>)->some View {TextField(title,text:value).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityLabel(title)}
@@ -109,7 +143,7 @@ struct FileActionScreen: View {
                 if f.symlink {metadata["链接到"]=f.linkPath}
             }
             if kind == .permissions, let d=try? await store.desk.post("/user/group") as? [String:Any] {users=(d["users"] as? [[String:Any]] ?? []).compactMap{$0["username"] as? String};groups=d["groups"] as? [String] ?? []}
-            if kind == .share, let item=first, !item.share.isEmpty {share=try store.desk.shareURL(item.share)}
+            if kind == .share, let item=first, !item.share.isEmpty {let raw=try await store.desk.post("/share/detail",["path":item.path]);if let d=raw as? [String:Any]{try applyShare(d)}else if !(raw is NSNull){throw PanelAPIError.invalidResponse}}
             ready=true
         }catch{failure=error.localizedDescription}
     }
@@ -136,9 +170,27 @@ struct FileActionScreen: View {
                 _=try await d.post("/rename",["oldName":f.path,"newName":dest])
             case .move,.copy:
                 let dst=try FilePaths.absolute(destination)
-                for f in files {if f.directory && (dst==f.path || dst.hasPrefix(f.path+"/")) {throw FileDeskError.message("不能将目录移动或复制到其自身内部。")}
-                    try await d.verifyAvailable(FilePaths.join(dst,f.name))}
-                _=try await d.post("/move",["oldPaths":paths,"newPath":dst,"type":kind == .move ? "cut":"copy","name":"","cover":false,"coverPaths":[] as [String]])
+                var selected=[String](),coverPaths=[String](),newName=""
+                guard Set(files.map(\.name)).count == files.count else{throw FileDeskError.message("选中的多个源文件具有同名项目，请分批操作。")}
+                for f in files {
+                    let target=try FilePaths.join(dst,f.name)
+                    if f.directory && (dst==f.path || dst.hasPrefix(f.path+"/")) {throw FileDeskError.message("不能将目录移动或复制到其自身内部。")}
+                    if kind == .move && target==f.path {throw FileDeskError.message("不能移动到原目录。")}
+                    if try await d.exists(target) {
+                        switch collisionPolicy {
+                        case "skip":continue
+                        case "rename" where files.count==1:
+                            let ext=(f.name as NSString).pathExtension,base=ext.isEmpty ? f.name:(f.name as NSString).deletingPathExtension
+                            newName=base+"-"+String(UUID().uuidString.prefix(8))+(ext.isEmpty ? "":"."+ext)
+                            try await d.verifyAvailable(FilePaths.join(dst,newName))
+                        case "overwrite" where target != f.path:coverPaths.append(f.path)
+                        default:throw FileDeskError.message("目标已经存在。可选择跳过、另取名称或确认覆盖。")
+                        }
+                    }
+                    selected.append(f.path)
+                }
+                guard !selected.isEmpty else {throw FileDeskError.message("所有项目均发生同名冲突，未进行移动或复制。")}
+                _=try await d.post("/move",["oldPaths":selected,"newPath":dst,"type":kind == .move ? "cut":"copy","name":newName,"cover":!coverPaths.isEmpty,"coverPaths":coverPaths])
             case .archive:
                 let dst=try FilePaths.absolute(destination), filename = try FilePaths.leaf(name)+"."+format
                 try await d.verifyAvailable(FilePaths.join(dst,filename));_=try await d.post("/compress",["files":paths,"dst":dst,"type":format,"name":filename,"replace":false,"secret":secret])
@@ -148,12 +200,12 @@ struct FileActionScreen: View {
                 guard !owner.isEmpty && !group.isEmpty else {throw FileDeskError.message("请指定所有者和用户组。")}
                 _=try await d.post("/batch/role",["paths":paths,"mode":try octal(),"user":owner,"group":group,"sub":recursive])
             case .share:
-                guard let f=first else{return};let res=try await d.post("/share/create",["path":f.path,"expireMinutes":expires,"password":secret]) as? [String:Any]
-                guard let code=res?["code"] as? String else{throw PanelAPIError.invalidResponse};share=try d.shareURL(code);await store.load();return
+                guard let f=first,!f.directory else{return};if protectedShare && !knownSecret && secret.isEmpty && !removeUnknownPassword {throw FileDeskError.message("请填写新的提取密码或明确移除旧密码。")}
+                guard let res=try await d.post("/share/create",["path":f.path,"expireMinutes":expires,"password":secret]) as? [String:Any] else{throw PanelAPIError.invalidResponse};try applyShare(res,submitted:secret);await store.load();return
             case .remote:
                 guard let remote=URLComponents(string:url),["https","http"].contains(remote.scheme?.lowercased() ?? ""), remote.host != nil,remote.user == nil, remote.password == nil else{throw FileDeskError.message("请输入有效的 HTTP(S) 下载地址。")}
                 let dst=try FilePaths.absolute(destination), filename=try FilePaths.leaf(name);try await d.verifyAvailable(FilePaths.join(dst,filename))
-                _=try await d.post("/wget",["url":url,"path":dst,"name":filename,"ignoreCertificate":false])
+                _=try await d.post("/wget",["url":url,"path":dst,"name":filename,"ignoreCertificate":false]);url="";name="";await store.load();return
             case .edit:
                 guard let f=first else{return};let current=try await d.content(f.path)
                 guard current==original else {throw FileDeskError.message("服务器上的文件已被修改。为避免覆盖他人的内容，未写入；请先复制自己的修改，再重新打开文件。")}
@@ -163,8 +215,23 @@ struct FileActionScreen: View {
             dismiss();if mutates{await store.load()}
         }catch{failure=error.localizedDescription}
     }
+    private func applyShare(_ d:[String:Any],submitted:String?=nil)throws {
+        guard let code=d["code"] as? String,!code.isEmpty else{throw PanelAPIError.invalidResponse}
+        share=try store.desk.shareURL(code)
+        secret=(d["password"] as? String) ?? submitted ?? ""
+        protectedShare=d["hasPassword"] as? Bool ?? !secret.isEmpty
+        knownSecret = !protectedShare || !secret.isEmpty
+        if d["permanent"] as? Bool == true {expires=0;expiryDescription="永久"}
+        else if let epoch=d["expiresAt"] as? NSNumber {let date=Date(timeIntervalSince1970:epoch.doubleValue);expiryDescription=date.formatted();let minutes=Int(max(0,min(10080,date.timeIntervalSinceNow/60)));expires=[60,360,1440,4320,10080].min(by:{abs($0-minutes)<abs($1-minutes)}) ?? 1440}
+        else {expiryDescription=""}
+        sharingEdit=false;removeUnknownPassword=false
+    }
+    private func revoke()async {
+        guard let first else{return};busy=true;defer{busy=false}
+        do {_=try await store.desk.post("/share/del",["path":first.path]);share=nil;secret="";sharingEdit=true;protectedShare=false;expiryDescription="";await store.load()}
+        catch{failure=error.localizedDescription}
+    }
     private func octal() throws -> Int {
         guard mode.range(of:"^[0-7]{3,4}$",options:.regularExpression) != nil,let n=Int(mode,radix:8) else{throw FileDeskError.message("权限必须是 3 或 4 位八进制数字。")};return n
     }
 }
-

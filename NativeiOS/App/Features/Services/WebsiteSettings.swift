@@ -38,7 +38,7 @@ struct SiteLimits:View{
 struct SiteRewrite:View{
     let api:PanelAPI,id:Int
     var body:some View{SvcFetch(load:{try await api.request("GET",WebWire.base+"/rewrite/custom")}){v in let names=v as? [String] ?? []
-        List{NavigationLink("编辑当前规则"){editor("current")};Section("自定义模板"){ForEach(names,id:\.self){n in NavigationLink(n){editor(n)}};NavigationLink("新建模板"){SvcEditor("新增模板",[SvcField("name","模板名称",.text,"",true),SvcField("content","Nginx 规则",.longText,"",true)]){v in var b=v;b["operate"]="create";_=try await api.request("POST",WebWire.base+"/rewrite/custom",body:b)}}}
+        List{NavigationLink("编辑当前规则"){editor("current")};Section("自定义模板"){ForEach(names,id:\.self){n in NavigationLink(n){List{NavigationLink("应用模板并编辑"){editor(n)};SvcAction("删除自定义模板",detail:n,destructive:true){_=try await api.request("POST",WebWire.base+"/rewrite/custom",body:["name":n,"operate":"delete","content":""])}}.navigationTitle(n)}};NavigationLink("新建模板"){SvcEditor("新增模板",[SvcField("name","模板名称",.text,"",true),SvcField("content","Nginx 规则",.longText,"",true)]){v in var b=v;b["operate"]="create";_=try await api.request("POST",WebWire.base+"/rewrite/custom",body:b)}}}
         }.navigationTitle("伪静态规则")
     }}
     func editor(_ name:String)->some View {SvcFetch(load:{try await api.request("POST",WebWire.base+"/rewrite",body:["websiteID":id,"name":name])}){v in SvcEditor(name=="current" ? "当前规则":"应用模板",[SvcField("content","规则",.longText,SvcValues.text((v as? SvcData)?["content"] ?? v))]){v in _=try await api.request("POST",WebWire.base+"/rewrite/update",body:["websiteID":id,"name":name,"content":SvcValues.text(v["content"])])}}}

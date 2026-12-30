@@ -11,7 +11,7 @@ final class WorkspaceTests:XCTestCase {
         let host=app.textFields["edit.url"];host.tap();host.typeText("http://127.0.0.1:18437")
         let key=app.secureTextFields["edit.key"];key.tap();key.typeText("public-ui-fixture")
         app.buttons["edit.save"].tap()
-        let row=app.staticTexts["Mono CI"];XCTAssertTrue(row.waitForExistence(timeout:18),"Server validation: \(app.debugDescription)")
+        let row=app.profileRow(named:"Mono CI");XCTAssertTrue(row.waitForExistence(timeout:18),"Server validation: \(app.debugDescription)")
         row.tap()
         XCTAssertTrue(app.buttons["workspace.exit"].waitForExistence(timeout:7))
         XCTAssertTrue(app.staticTexts["Mono CI Host"].firstMatch.waitForExistence(timeout:12),"Dashboard must show the signed server response")
@@ -41,9 +41,18 @@ final class WorkspaceTests:XCTestCase {
         screenshot(app,"native-terminal")
         app.buttons["终端选项"].tap();app.buttons["断开连接"].firstMatch.tap();app.buttons["断开"].firstMatch.tap()
         XCTAssertTrue(app.buttons["连接终端"].waitForExistence(timeout:6),"A closed socket must return the native terminal to idle")
-        app.terminate();app.launch();XCTAssertTrue(app.staticTexts["Mono CI"].waitForExistence(timeout:8),"Connection did not survive relaunch")
+        app.terminate();app.launch();XCTAssertTrue(app.profileRow(named:"Mono CI").waitForExistence(timeout:8),"Connection did not survive relaunch")
     }
     private func screenshot(_ app:XCUIApplication,_ name:String) {
         let a=XCTAttachment(screenshot:app.screenshot());a.name=name;a.lifetime = .keepAlways;add(a)
+    }
+}
+
+
+extension XCUIApplication {
+    /// SwiftUI buttons combine their icon and title for VoiceOver: identify the
+    /// actionable row rather than relying on a descendant static-text node.
+    func profileRow(named title:String) -> XCUIElement {
+        buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@ AND label == %@", "server.", title)).firstMatch
     }
 }

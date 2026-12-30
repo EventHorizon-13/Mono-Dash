@@ -97,4 +97,3 @@ struct SysListLabel:View {
         VStack(alignment:.leading,spacing:4) { Text(title); if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary) } }
     }.accessibilityElement(children:.combine) }
 }
-

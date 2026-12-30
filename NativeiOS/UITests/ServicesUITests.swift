@@ -18,17 +18,17 @@ final class ServicesUITests:XCTestCase {
         // connection, temporarily edit its name through the same real form
         // and restore that title on teardown instead of bypassing the limit.
         XCTAssertTrue(app.buttons["servers.add"].waitForExistence(timeout:12))
-        let previous=app.staticTexts["Mono CI"].firstMatch
+        let previous=app.profileRow(named:"Mono CI")
         let reused=previous.exists
         addTeardownBlock { [self] in
             app.terminate();app.launch()
-            let row=app.staticTexts[profile].firstMatch
+            let row=app.profileRow(named:profile)
             guard row.waitForExistence(timeout:8) else{return}
             if reused {
                 openProfileMenu(app,row:row,action:"编辑")
                 replaceProfileName(app,with:"Mono CI")
                 app.buttons["edit.save"].tap()
-                XCTAssertTrue(app.staticTexts["Mono CI"].waitForExistence(timeout:12))
+                XCTAssertTrue(app.profileRow(named:"Mono CI").waitForExistence(timeout:12))
             } else {
                 openProfileMenu(app,row:row,action:"删除")
                 let confirm=app.buttons.matching(identifier:"删除").lastMatch
@@ -49,7 +49,7 @@ final class ServicesUITests:XCTestCase {
             let key=app.secureTextFields["edit.key"];key.tap();key.typeText("public-ui-fixture")
         }
         app.buttons["edit.save"].tap()
-        let row=app.staticTexts[profile].firstMatch
+        let row=app.profileRow(named:profile)
         XCTAssertTrue(row.waitForExistence(timeout:18),"Connection validation must use the real signed API")
         row.tap()
 
@@ -115,7 +115,7 @@ final class ServicesUITests:XCTestCase {
     }
     private func reopen(_ app:XCUIApplication,profile:String){
         app.terminate();app.launch()
-        let row=app.staticTexts[profile].firstMatch
+        let row=app.profileRow(named:profile)
         XCTAssertTrue(row.waitForExistence(timeout:10));row.tap()
     }
     private func openDomains(_ app:XCUIApplication){

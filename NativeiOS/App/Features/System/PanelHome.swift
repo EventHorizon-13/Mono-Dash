@@ -9,9 +9,18 @@ struct SysInput:View {
     let f:SysFieldSpec; @Binding var value:String
     var body:some View {
         if !f.choices.isEmpty {Picker(f.title,selection:$value){if !f.choices.contains(value){Text(value.isEmpty ? "请选择" : value).tag(value)}; ForEach(f.choices,id:\.self){Text($0).tag($0)}} }
+        else if f.secret && f.multiline {SysSecretText(title:f.title,value:$value)}
         else if f.secret {SecureField(f.title,text:$value).textInputAutocapitalization(.never).autocorrectionDisabled().privacySensitive()}
         else {LabeledContent{TextField(f.title,text:$value,axis:f.multiline ? .vertical:.horizontal).labelsHidden().multilineTextAlignment(.trailing).autocorrectionDisabled().textInputAutocapitalization(.never)}label:{Text(f.title)}}
     }
+}
+private struct SysSecretText:View{
+    let title:String; @Binding var value:String; @State var show=false
+    var body:some View{VStack(alignment:.leading){
+        LabeledContent(title){Button(show ? "隐藏":"显示和编辑"){show.toggle()}.buttonStyle(.borderless)}
+        if show {TextEditor(text:$value).font(.footnote.monospaced()).frame(minHeight:96).autocorrectionDisabled().textInputAutocapitalization(.never).privacySensitive()}
+        else{Text(value.isEmpty ? "未设置":"••••••••").foregroundStyle(.secondary)}
+    }.privacySensitive()}
 }
 struct PanelHome:View {
     let api:PanelAPI
@@ -23,27 +32,68 @@ struct PanelHome:View {
 }
 private struct SysSettings:View {
     let api:PanelAPI;let security:Bool
-    @State var values:SysObject=[:],agent:SysObject=[:],fail:String?,gen=0
+    @State var values:SysObject=[:],agent:SysObject=[:],fail:String?,gen=0,pending:SysConfirmation?
     var specs:[SysFieldSpec]{
-        security ? [.init("ServerPort","面板端口"),.init("BindAddress","绑定地址"),.init("SecurityEntrance","安全入口"),.init("AllowIPs","授权 IP"),.init("BindDomain","绑定域名"),.init("ExpirationDays","密码过期天数"),.init("ComplexityVerification","密码复杂度",["Enable","Disable"]),.init("NoAuthSetting","未登录响应",["200","400","401","403","404","408","416","444","500"])] :
+        security ? [.init("ServerPort","面板端口"),.init("BindAddress","绑定地址"),.init("SecurityEntrance","安全入口"),.init("AllowIPs","授权 IP",multiline:true),.init("BindDomain","绑定域名"),.init("ExpirationDays","密码过期天数"),.init("ComplexityVerification","密码复杂度",["Enable","Disable"]),.init("NoAuthSetting","未登录响应",["200","400","401","403","404","408","416","444","500"])] :
         [.init("systemIP","默认访问地址"),.init("Theme","面板外观",["light","dark","auto"]),.init("Language","面板语言",["zh","en","ja","ms","pt-BR","zh-Hant"]),.init("MenuTabs","菜单标签",["Enable","Disable"]),.init("SessionTimeout","会话超时（秒）"),.init("DeveloperMode","开发者模式",["Enable","Disable"])]
     }
-    var body:some View{List{
+    var body:some View{Form{
         if let fail{SysNotice(message:fail){gen+=1}}else if values.isEmpty{ProgressView()}
         if !values.isEmpty{
-            if !security { SysFacts(obj:values,keys:[("userName","面板用户名")]) }
-            ForEach(specs){s in let camel=s.id.prefix(1).lowercased()+s.id.dropFirst(); let old=sysText(s.id=="systemIP" ? agent["systemIP"] : (values[camel] ?? values[s.id]),"")
-                NavigationLink { SysSettingEdit(api:api,spec:s,original:old,security:security,finished:{gen+=1}) } label:{LabeledContent(s.title,value:old.isEmpty ? "未设置":old)}
-            }
             if security {
-                NavigationLink("更改面板密码"){SysPassword(api:api)}
-                NavigationLink("HTTPS 证书信息"){SysInfoHome(api:api,title:"HTTPS 证书",method:"GET",route:"core/settings/ssl/info",fields:[("domain","域名"),("primaryDomain","主域名"),("dnsNames","域名"),("issuerName","签发者"),("notAfter","到期"),("expireDate","到期"),("type","类型"),("sslType","证书类型")])}
-                SysFacts(obj:values,keys:[("ssl","HTTPS"),("mfaStatus","双因素认证"),("apiInterfaceStatus","API 接口状态")])
+                Section("访问控制"){ForEach(Array(specs.prefix(5))){settingRow($0)}}
+                Section{
+                    Toggle("面板 HTTPS",isOn:Binding(get:{settingValue("ssl")=="Enable"},set:{v in
+                        guard settingValue("ssl")=="Enable",!v else{return}
+                        pending=SysConfirmation(title:"关闭面板 HTTPS？",details:"这会移除传输加密并可能断开连接。请确认已有其他安全管理方式。"){
+                            _=try await sysPath("POST","core/settings/ssl/update",api,["ssl":"Disable","sslType":settingValue("sslType")]);values["ssl"]="Disable"
+                        }
+                    })).disabled(settingValue("ssl") != "Enable")
+                    NavigationLink("HTTPS 证书信息"){SysInfoHome(api:api,title:"HTTPS 证书",method:"GET",route:"core/settings/ssl/info",fields:[("domain","域名"),("primaryDomain","主域名"),("dnsNames","域名"),("issuerName","签发者"),("notAfter","到期"),("expireDate","到期"),("type","类型"),("sslType","证书类型")])}
+                } header:{Text("HTTPS")} footer:{Text("开启 HTTPS 和安装证书请使用 1Panel 网页面板。")}
+                Section("安全策略"){ForEach(Array(specs.dropFirst(5).prefix(2))){settingRow($0)}}
+                Section{SysFacts(obj:values,keys:[("mfaStatus","双因素认证")]);Label("MFA 设置请使用网页面板",systemImage:"info.circle").foregroundStyle(.secondary)} header:{Text("双因素认证")}
+                Section("其他"){if let response=specs.last{settingRow(response)}}
+            }else{
+                Section("基本信息"){
+                    if let address=specs.first{settingRow(address)}
+                    SysFacts(obj:values,keys:[("userName","面板用户名")])
+                    LabeledContent("登录密码",value:"在网页面板修改")
+                }
+                Section{ForEach(Array(specs.dropFirst().prefix(3))){settingRow($0)}} header:{Text("显示设置")} footer:{Text("这些设置只改变 1Panel 网页面板，不改变本 App 的原生界面。")}
+                Section("安全设置"){ForEach(Array(specs.suffix(2))){settingRow($0)}}
+                Section("高级设置"){NavigationLink("API 接口"){SysPanelAPIInfo(api:api)}}
             }
         }
-    }.navigationTitle(security ? "安全设置":"面板设置").refreshable{await load()}.task(id:gen){await load()} }
-    @MainActor private func load()async{ do{values=try sysObj(await sysPath("POST","core/settings/search",api,[:])); if !security{agent=try sysObj(await sysPath("POST","settings/search",api,[:]))};fail=nil}catch{if !Task.isCancelled{fail=error.localizedDescription}} }
+    }.navigationTitle(security ? "安全设置":"面板设置").refreshable{await load()}.task(id:gen){await load()}.sysActions($pending)}
+    private func settingValue(_ key:String)->String{let camel=key.prefix(1).lowercased()+key.dropFirst();return sysText(key=="systemIP" ? agent["systemIP"] : (values[camel] ?? values[key]),"")}
+    @ViewBuilder private func settingRow(_ spec:SysFieldSpec)->some View{
+        let old=settingValue(spec.id)
+        if spec.choices==["Enable","Disable"] {
+            Toggle(spec.title,isOn:Binding(get:{old=="Enable"},set:{v in
+                let next=v ? "Enable":"Disable";guard old != next else{return}
+                pending=SysConfirmation(title:(v ? "启用":"停用")+spec.title+"？",details:security ? "将修改该服务器的安全策略。":"将更新服务器面板的设置。",destructive:security && !v){
+                    _=try await sysPath("POST","core/settings/update",api,["key":spec.id,"value":next]);let camel=spec.id.prefix(1).lowercased()+spec.id.dropFirst();values[camel]=next
+                }
+            })).disabled(!spec.choices.contains(old))
+        }else{
+            NavigationLink {SysSettingEdit(api:api,spec:spec,original:old,security:security,finished:{gen+=1})} label:{LabeledContent(spec.title,value:old.isEmpty ? "未设置":old)}
+        }
+    }
+    @MainActor private func load()async{
+        do{
+            var latest=try sysObj(await sysPath("POST","core/settings/search",api,[:]))
+            // Same best-effort compatibility lookup as upstream; don't retain remote API keys.
+            if !security {
+                if let user=try? sysObj(await sysPath("GET","core/auth/current",api)),sysText(latest["userName"],"").isEmpty,let name=user["name"] as? String{latest["userName"]=name}
+                agent=try sysObj(await sysPath("POST","settings/search",api,[:]))
+            }
+            latest.removeValue(forKey:"apiKey")
+            try Task.checkCancellation();values=latest;fail=nil
+        }catch{if !Task.isCancelled{fail=error.localizedDescription}}
+    }
 }
+
 private struct SysSettingEdit:View {
     let api:PanelAPI,spec:SysFieldSpec,original:String,security:Bool;let finished:()->Void
     @Environment(\.dismiss) private var dismiss
@@ -52,23 +102,10 @@ private struct SysSettingEdit:View {
         Button("保存"){pending=SysConfirmation(title:"保存\(spec.title)？",details:security ? "请确认仍有可用的面板管理方式。":"仅更改这台服务器的设置。",destructive:security){
             if spec.id=="ServerPort",!(Int(value).map{(1...65535).contains($0)} ?? false){throw SysError.invalid("端口应为 1–65535。")}
             if ["ExpirationDays","SessionTimeout"].contains(spec.id),!(Int(value).map{$0>=0} ?? false){throw SysError.invalid("请输入非负整数。")}
+            if spec.id=="SecurityEntrance",!SysPanelSettings.validEntrance(value){throw SysError.invalid("安全入口应为 5–116 位英文字母或数字。")}
             _=try await sysPath("POST",spec.id=="systemIP" ? "settings/update":"core/settings/update",api,["key":spec.id,"value":value]); finished();dismiss()
         }}.disabled(value==original)
     }.navigationTitle(spec.title).onAppear{value=original}.sysActions($pending)}
-}
-private struct SysPassword:View {
-    let api:PanelAPI; @State var old="",new="",confirm="",pending:SysConfirmation?
-    @Environment(\.dismiss) var dismiss
-    var body:some View{Form{
-        SecureField("当前密码",text:$old);SecureField("新密码",text:$new);SecureField("再次输入新密码",text:$confirm)
-        Button("更改密码"){ pending=SysConfirmation(title:"更改面板密码？",details:"仅在你主动确认后更新。"){
-            do{let current=try sysObj(await sysPath("GET","core/auth/current",api)); guard let name=current["name"] as? String,!name.isEmpty else{throw SysError.shape}
-                _=try await sysPath("POST","core/auth/current/update",api,["name":name,"oldPassword":Data(old.utf8).base64EncodedString(),"password":Data(new.utf8).base64EncodedString()])
-            }catch let e as PanelAPIError where e.status==404 || e.status==405 {
-                _=try await sysPath("POST","core/settings/password/update",api,["oldPassword":old,"newPassword":new])
-            };old="";new="";confirm="";dismiss()
-        }}.disabled(old.isEmpty || new.isEmpty || new != confirm || old==new)
-    }.privacySensitive().navigationTitle("更改密码").sysActions($pending)}
 }
 private struct SysMemo:View {
     let api:PanelAPI
@@ -85,9 +122,9 @@ private struct SysAlerts:View {
     let api:PanelAPI;@State var gen=0,pending:SysConfirmation?
     var body:some View{List{
         NavigationLink("告警规则"){SysPage(api:api,title:"告警规则",route:"alert/search",filters:["orderBy":"created_at","type":"","method":"","status":""],generation:gen){r in NavigationLink{SysAlertRule(api:api,record:r,changed:{gen+=1})}label:{SysListLabel(title:sysText(r["title"],sysText(r["type"])),detail:sysText(r["status"]))}}}
-        NavigationLink("告警日志"){SysPage(api:api,title:"告警日志",route:"alert/logs/search",generation:gen){r in VStack(alignment:.leading){Text(sysText(r["message"]));Text(sysText(r["createdAt"])).font(.caption).foregroundStyle(.secondary)}}
+        NavigationLink("告警日志"){SysPage(api:api,title:"告警日志",route:"alert/logs/search",filters:["status":""],generation:gen){r in VStack(alignment:.leading){Text(sysText(r["message"]));HStack{Text(sysText(r["status"])).foregroundStyle(["PushSuccess","Success"].contains(sysText(r["status"])) ? Color.green:Color.secondary);Text(sysText(r["createdAt"])).foregroundStyle(.secondary)}.font(.caption)}}
             .toolbar{Button("清空",role:.destructive){pending=SysConfirmation(title:"清空全部告警日志？",details:"记录将永久删除。"){_=try await sysPath("POST","alert/logs/clean",api);gen+=1}}}.sysActions($pending)}
-        NavigationLink("通知配置"){SysInfoHome(api:api,title:"通知配置",method:"POST",route:"alert/config/info",fields:[("type","方式"),("title","名称"),("status","启用状态"),("createdAt","创建时间")])}
+        NavigationLink("通知配置"){SysAlertNotifications(api:api)}
     }.navigationTitle("告警")}
 }
 private struct SysAlertRule:View {
@@ -96,10 +133,10 @@ private struct SysAlertRule:View {
     @Environment(\.dismiss) var dismiss
     var body:some View{Form{
         SysFacts(obj:record,keys:[("title","名称"),("type","监控类型"),("status","状态"),("method","通知方式"),("cycle","周期"),("count","阈值"),("sendCount","发送次数"),("project","项目")])
-        if let id=sysInt(record["id"]) {let next=sysText(record["status"])=="Enable" ? "Disable":"Enable"
-            Button(next=="Enable" ? "启用规则":"暂停规则"){pending=SysConfirmation(title:"更改规则状态？",details:sysText(record["title"],sysText(record["type"])),destructive:next=="Disable"){
+        if let id=sysInt(record["id"]) {
+            Toggle("启用告警规则",isOn:Binding(get:{sysText(record["status"])=="Enable"},set:{on in let next=on ? "Enable":"Disable";pending=SysConfirmation(title:"更改规则状态？",details:sysText(record["title"],sysText(record["type"])),destructive:next=="Disable"){
                 _=try await sysPath("POST","alert/status",api,["id":id,"status":next]);changed();dismiss()
-            }}
+            }}))
             Button("删除规则",role:.destructive){pending=SysConfirmation(title:"删除告警规则？",details:"此操作不可撤销。"){
                 _=try await sysPath("POST","alert/del",api,["id":id]);changed();dismiss()
             }}
@@ -107,3 +144,16 @@ private struct SysAlertRule:View {
     }.navigationTitle("规则").sysActions($pending)}
 }
 
+
+private struct SysAlertNotifications:View {
+    let api:PanelAPI
+    @State var rules:SysObject?,err:String?,gen=0
+    let channels=[("邮件通知（SMTP）","envelope"),("企业微信","message"),("钉钉","bell"),("飞书","paperplane"),("Bark","bell.badge")]
+    var body:some View{List{
+        Section{ForEach(channels.indices,id:\.self){i in Label(channels[i].0,systemImage:channels[i].1)}} header:{Text("通知方式")} footer:{Text("与上游移动客户端一致，这些通道的编辑和测试须在 1Panel 网页面板进行。")}
+        Section("现有配置"){if let err{SysNotice(message:err){gen+=1}}
+            else if let rules{SysFacts(obj:rules,keys:[("type","方式"),("title","名称"),("status","状态"),("createdAt","创建时间")]);if rules.isEmpty{Text("当前未返回配置").foregroundStyle(.secondary)}}
+            else{ProgressView()}
+        }
+    }.navigationTitle("通知配置").task(id:gen){do{rules=try sysObj(await sysPath("POST","alert/config/info",api,[:]));rules?.removeValue(forKey:"config");err=nil}catch{if !Task.isCancelled{err=error.localizedDescription}}}}
+}

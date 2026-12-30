@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import SwiftUI
 import SafariServices
+import UIKit
+import UniformTypeIdentifiers
 
 enum DBWire {
     static let base="/api/v2/databases"
@@ -24,15 +26,26 @@ struct DBRemoteEditor:View{
     let api:PanelAPI,type:String,d:SvcData
     var fields:[SvcField] {let pg=type.contains("postgresql"),redis=type.contains("redis")
         func s(_ k:String,_ def:String="")->String{let v=SvcValues.text(d[k]);return v.isEmpty ? def:v}
-        var f=[SvcField("name","实例名称",.text,s("name"),true),SvcField("version","服务器版本",.text,s("version"),true),SvcField("address","服务器地址",.text,s("address"),true),SvcField("port","端口",.number,s("port",pg ? "5432":redis ? "6379":"3306"),true),SvcField("username","用户名",.text,s("username",redis ? "-":""),true),SvcField("password","密码",.secret,"",true),SvcField("timeout","连接超时（秒）",.number,s("timeout","30")),SvcField("description","备注",.text,s("description"))]
+        var f=[SvcField("name","实例名称",.text,s("name"),true),SvcField("version","服务器版本",.text,s("version"),true),SvcField("address","服务器地址",.text,s("address"),true),SvcField("port","端口",.number,s("port",pg ? "5432":redis ? "6379":"3306"),true),SvcField("username","用户名",.text,s("username",redis ? "-":""),true),SvcField("password",d.isEmpty ? "密码（如无可留空）":"密码（留空保留原密码）",.secret,""),SvcField("timeout","连接超时（秒）",.number,s("timeout","30")),SvcField("description","备注",.text,s("description"))]
+        if !d.isEmpty{f.append(SvcField("clearPassword","清空现有密码",.toggle))}
         if pg{f.append(SvcField("initialDB","初始数据库",.text,s("initialDB","postgres")))}
-        if !pg && !redis { f += [SvcField("ssl","使用 TLS",.toggle,d["ssl"] as? Bool==true ? "true":"false"),SvcField("clientKey","客户端私钥（PEM）",.secret),SvcField("clientCert","客户端证书（PEM）",.longText),SvcField("rootCert","根证书（PEM）",.longText)] };return f
+        if !pg && !redis { f += [SvcField("ssl","使用 TLS",.toggle,d["ssl"] as? Bool==true ? "true":"false"),SvcField("skipVerify","跳过服务器证书校验（不推荐）",.toggle,d["skipVerify"] as? Bool==true ? "true":"false",when:"ssl"),SvcField("clientKey","客户端私钥（PEM）",.secret,"",when:"ssl"),SvcField("clientCert","客户端证书（PEM）",.longText,"",when:"ssl"),SvcField("hasCA","使用根证书",.toggle,(d["hasCA"] as? Bool==true || !SvcValues.text(d["rootCert"]).isEmpty) ? "true":"false",when:"ssl"),SvcField("rootCert","根证书（PEM）",.longText,"",when:"hasCA")] };return f
     }
     var body:some View{SvcEditor(d.isEmpty ? "添加远程实例":"编辑远程实例",fields,confirm:"先验证所填凭据，通过后写入当前面板。"){v in
-        var b=v;b["type"]=type;b["from"]="remote";b["skipVerify"]=false
-        if !d.isEmpty{b["id"]=d["id"]}
-        for k in ["clientKey","clientCert","rootCert"] where v[k] != nil {if SvcValues.text(v[k]).isEmpty && !d.isEmpty && v["ssl"] as? Bool==true{b[k]=d[k] ?? ""}else{b[k]=DBWire.encoded(SvcValues.text(v[k]))}}
-        guard (1...65535).contains(SvcValues.int(b["port"])) else{throw SvcProblem("端口应在 1–65535 之间。")}
+        var b=v;b["type"]=type;b["from"]="remote";if type=="redis"{b["username"]="-"}
+        let clear=b.removeValue(forKey:"clearPassword") as? Bool==true
+        if !d.isEmpty{b["id"]=d["id"];if clear{b["password"]=""}else if SvcValues.text(v["password"]).isEmpty{b["password"]=d["password"] ?? ""}}
+        if !type.contains("postgresql") && !type.contains("redis"){
+            let tls=v["ssl"] as? Bool==true,hasCA=tls && v["hasCA"] as? Bool==true
+            b["skipVerify"]=tls && v["skipVerify"] as? Bool==true;b["hasCA"]=hasCA
+            for k in ["clientKey","clientCert","rootCert"]{
+                if !tls || (k=="rootCert" && !hasCA){b[k]=""}
+                else if SvcValues.text(v[k]).isEmpty{b[k]=d[k] ?? ""}
+                else{b[k]=DBWire.encoded(SvcValues.text(v[k]))}
+            }
+            guard !tls || (!SvcValues.text(b["clientKey"]).isEmpty && !SvcValues.text(b["clientCert"]).isEmpty && (!hasCA || !SvcValues.text(b["rootCert"]).isEmpty)) else{throw SvcProblem("请填写客户端证书、私钥及启用的根证书。")}
+        }
+        guard (1...65535).contains(SvcValues.int(b["port"])),(1...600).contains(SvcValues.int(b["timeout"])) else{throw SvcProblem("端口应在 1–65535，超时应在 1–600 秒。")}
         guard (try await api.request("POST",DBWire.base+"/db/check",body:b) as? Bool)==true else{throw SvcProblem("连接测试未通过，未保存配置。")}
         _=try await api.request("POST",DBWire.base+(d.isEmpty ? "/db":"/db/update"),body:b)
     }}
@@ -59,7 +72,8 @@ struct DatabaseInstance:View{
                 if !pg && !redis{NavigationLink("查看慢查询日志"){SvcFetch(load:{let t=type+"-slow-logs";return try await SvcCompatibility.fileLog(api,type:t,id:0,name:name)}){v in SvcText(title:"慢查询日志",value:((v as? SvcData)?["lines"] as? [String] ?? []).joined(separator:"\n"))}};NavigationLink("性能与慢查询设置"){MysqlVariablesUI(api:api,name:name,type:type)};NavigationLink("root 远程访问"){SvcFetch(load:{try await api.request("POST",DBWire.base+"/remote",body:key)}){v in SvcEditor("root 远程访问",[SvcField("enable","允许远程连接",.toggle,(v as? Bool)==true ? "true":"false")],confirm:"允许远程连接会扩大 root 账户的访问范围。"){b in _=try await api.request("POST",DBWire.base+"/change/access",body:["type":type,"database":name,"id":0,"from":"local","value":b["enable"] as? Bool==true ? "%":"localhost"])}}}}
             }}
             if from=="remote"{Section("远程实例"){NavigationLink("编辑连接"){SvcFetch(load:{try await api.request("GET",DBWire.base+"/db/"+SvcValues.path(name))}){v in DBRemoteEditor(api:api,type:type,d:v as? SvcData ?? [:])}}
-                SvcAction("解除绑定",detail:"将从面板移除此远程实例。不强制删除，不删除备份。",destructive:true){_=try await api.request("POST",DBWire.base+"/db/del",body:["id":SvcValues.int(r["id"]),"database":name,"forceDelete":false,"deleteBackup":false])}
+                NavigationLink("解除绑定"){SvcEditor("解除绑定",[SvcField("confirmation","输入实例名 \(name) 确认",.text,"",true),SvcField("forceDelete","强制解除绑定",.toggle),SvcField("deleteBackup","同时删除备份",.toggle)],confirm:"这将移除绑定。选择删除备份后不可恢复。"){v in
+                    guard SvcValues.text(v["confirmation"]).trimmingCharacters(in:.whitespacesAndNewlines)==name else{throw SvcProblem("输入的实例名不匹配，未执行。")};_=try await api.request("POST",DBWire.base+"/db/del",body:["id":SvcValues.int(r["id"]),"database":name,"forceDelete":v["forceDelete"] as? Bool==true,"deleteBackup":v["deleteBackup"] as? Bool==true])}}
             }}
         }.navigationTitle(name)
     }
@@ -79,15 +93,28 @@ struct DBCreateSchema:View{
 }
 struct DatabaseSchema:View{
     let api:PanelAPI,instance:SvcData,row:SvcData
+    @State private var showSecret=false
     var type:String{SvcValues.text(instance["type"])};var name:String{SvcValues.first(instance,["database","name"])}
     var key:SvcData{["id":SvcValues.int(row["id"]),"from":SvcValues.text(row["from"]),"type":type,"database":name]}
-    var body:some View{List{Section{SvcFacts(row,[("name","名称"),("username","用户"),("format","字符集"),("collation","排序规则"),("permission","访问范围"),("description","备注"),("createdAt","创建时间")])}
+    var body:some View{List{Section{SvcFacts(row,[("name","名称"),("username","用户"),("format","字符集"),("collation","排序规则"),("permission","访问范围"),("description","备注"),("createdAt","创建时间")]);if let user=row["username"] as? String,!user.isEmpty{Button("复制用户名"){UIPasteboard.general.string=user}};if let secret=row["password"] as? String,!secret.isEmpty{
+            Button(showSecret ? "隐藏密码":"显示密码"){showSecret.toggle()};if showSecret{Text(secret).textSelection(.enabled).privacySensitive();Button("复制密码（5 分钟后清除）"){UIPasteboard.general.setItems([[UTType.plainText.identifier:secret]],options:[.localOnly:true,.expirationDate:Date().addingTimeInterval(300)])}}
+        }}
         NavigationLink("备份、恢复与导入"){ServiceBackups(api:api,type:type,name:name,detail:SvcValues.text(row["name"]))}
         NavigationLink("修改密码"){SvcEditor("修改密码",[SvcField("password","新密码",.secret,"",true)]){v in var b=key;b["value"]=DBWire.encoded(SvcValues.text(v["password"]));_=try await api.request("POST",DBWire.base+"/change/password",body:b)}}
         if !type.contains("postgresql"){NavigationLink("调整访问范围"){SvcEditor("访问范围",[SvcField("value","主机或 IP",.text,SvcValues.text(row["permission"]),true)]){v in _=try await api.request("POST",DBWire.base+"/change/access",body:key.merging(v){_,n in n})}}}
-        SvcAction("删除数据库",detail:"永久删除「\(SvcValues.text(row["name"]))」。如果仍有依赖，将拒绝执行；不会删除备份。",destructive:true){var b=key;b.removeValue(forKey:"from");let result=try await api.request("POST",DBWire.base+"/del/check",body:b)
-            guard result is NSNull || result is [Any] else{throw SvcProblem("无法确认依赖状态，未执行删除。")};if let references=result as? [Any], !references.isEmpty{let names=SvcValues.rows(result).map{SvcValues.first($0,["name","type"])}.filter{!$0.isEmpty};throw SvcProblem(names.isEmpty ? "仍有依赖引用，未执行删除。":"仍被引用："+names.joined(separator:"、"))};b["forceDelete"]=false;b["deleteBackup"]=false;_=try await api.request("POST",DBWire.base+"/del",body:b)}
-    }.navigationTitle(SvcValues.text(row["name"]))}
+        NavigationLink("删除数据库"){let checkBody=key.filter{$0.key != "from"},target=SvcValues.text(row["name"])
+            SvcFetch(load:{try await api.request("POST",DBWire.base+"/del/check",body:checkBody)}){r in
+                if let refs=r as? [Any], !refs.isEmpty {List{Section("仍被资源引用，不可删除"){ForEach(Array(refs.enumerated()),id:\.offset){_,entry in if let d=entry as? SvcData{SvcRow(d,headline:["name","type"],sub:["type"])}else{Text("存在资源引用")}}}}.navigationTitle("删除数据库")
+                }else if r is NSNull || r is [Any] {
+                    SvcEditor("删除数据库",[SvcField("confirmation","输入数据库名 \(target) 确认",.text,"",true),SvcField("forceDelete","强制删除",.toggle),SvcField("deleteBackup","同时删除备份",.toggle)],confirm:"将永久删除 \(target)，此操作不可撤销。"){v in
+                        guard SvcValues.text(v["confirmation"]).trimmingCharacters(in:.whitespacesAndNewlines)==target else{throw SvcProblem("输入的数据库名不匹配，未执行。")}
+                        let latest=try await api.request("POST",DBWire.base+"/del/check",body:checkBody)
+                        guard latest is NSNull || (latest as? [Any])?.isEmpty==true else{throw SvcProblem("当前仍有依赖引用，未执行删除。")}
+                        var b=checkBody;b["forceDelete"]=v["forceDelete"] as? Bool==true;b["deleteBackup"]=v["deleteBackup"] as? Bool==true;_=try await api.request("POST",DBWire.base+"/del",body:b)}
+                } else{ContentUnavailableView("无法确认依赖关系",systemImage:"exclamationmark.triangle").navigationTitle("删除数据库")}
+            }
+        }
+    }.navigationTitle(SvcValues.text(row["name"])).onDisappear{showSecret=false}}
 }
 struct RedisSettings:View{
     let api:PanelAPI,type:String,name:String

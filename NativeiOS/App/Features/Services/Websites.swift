@@ -14,22 +14,30 @@ enum WebWire {
         return ["domain":domain,"host":domain,"port":port,"ssl":ssl]
     }
     static func site(_ data:SvcData,kind:String)throws->SvcData{
-        var v=data;let alias=SvcValues.text(v["alias"]);let gid=SvcValues.int(v["webSiteGroupID"])
+
+        var v:SvcData=["proxy":"","proxyType":"tcp","proxyProtocol":"http://","proxyAddress":"","port":9000,"runtimeID":0,"siteDir":"","IPV6":false,"enableSSL":false,"websiteSSLID":0,"acmeAccountID":0,"enableFtp":false,"createDb":false,"dbName":"","dbUser":"","dbPassword":"","dbHost":"","dbFormat":"utf8mb4","dbType":"mysql","streamPorts":"","udp":false,"name":"","algorithm":"","servers":[SvcData](),"webSiteGroupID":"1"]
+        for (k,value) in data{v[k]=value}
+        v["appinstall"]=["appId":0,"name":"","appDetailId":0,"params":SvcData(),"version":"","appkey":"","advanced":false,"cpuQuota":0,"memoryLimit":0,"memoryUnit":"MB","containerName":"","allowPort":false,"format":"utf8mb4","collation":""]
+        let alias=SvcValues.text(v["alias"]).trimmingCharacters(in:.whitespacesAndNewlines);let gid=SvcValues.int(v["webSiteGroupID"])
+        guard !alias.isEmpty,gid>0 else{throw SvcProblem("网站标识与分组不能为空。")};v["alias"]=alias
+
         v["webSiteGroupId"]=gid;v["webSiteGroupID"]=gid;v["type"]=kind;v["taskID"]=UUID().uuidString;v["runtimeType"]="php";v["proxyType"]=v["proxyType"] ?? "tcp";v["appType"]="installed";v["primaryDomain"]="";v["otherDomains"]="";v["enableSSL"]=v["enableSSL"] ?? false;v["createDb"]=v["createDb"] ?? false;v["enableFtp"]=v["enableFtp"] ?? false
         if v["enableSSL"] as? Bool==true { guard SvcValues.int(v["websiteSSLID"])>0 else{throw SvcProblem("需要选择用于网站的证书。")};v["websiteSSLID"]=SvcValues.int(v["websiteSSLID"]);v["acmeAccountID"]=SvcValues.int(v["acmeAccountID"]) }
         if v["enableFtp"] as? Bool==true { guard !SvcValues.text(v["ftpUser"]).isEmpty,!SvcValues.text(v["ftpPassword"]).isEmpty else{throw SvcProblem("请输入 FTP 账户名和密码。")};v["ftpPassword"]=DBWire.encoded(SvcValues.text(v["ftpPassword"])) }
         if v["createDb"] as? Bool==true { for key in ["dbName","dbUser","dbPassword","dbHost"] where SvcValues.text(v[key]).isEmpty { throw SvcProblem("请补全关联数据库参数。") } }
-        
+
         if kind=="stream"{v["domains"]=[SvcData]();v["name"]=alias;let specs=SvcValues.lines(SvcValues.text(v.removeValue(forKey:"targets")));guard !specs.isEmpty else{throw SvcProblem("至少填写一个上游服务。")};v["servers"]=specs.map{["server":$0,"weight":1,"maxFails":1,"maxConns":0,"failTimeout":30,"failTimeoutUnit":"s","flag":""] as SvcData}}
-        else{let p=SvcValues.int(v.removeValue(forKey:"listen"));let domains=SvcValues.lines(SvcValues.text(v.removeValue(forKey:"domainsText")));guard !domains.isEmpty else{throw SvcProblem("至少填写一个域名。")};v["domains"]=try domains.map{try domain($0,p)};if let id=v["runtimeID"]{v["runtimeID"]=SvcValues.int(id)}}
+        else{let p=SvcValues.int(v.removeValue(forKey:"listen"));let domains=SvcValues.lines(SvcValues.text(v.removeValue(forKey:"domainsText")));guard !domains.isEmpty else{throw SvcProblem("至少填写一个域名。")};v["domains"]=try domains.map{try domain($0,p)};if let id=v["runtimeID"]{v["runtimeID"]=SvcValues.int(id)};if kind=="runtime"{guard SvcValues.int(v["runtimeID"])>0,(1...65535).contains(SvcValues.int(v["port"])) else{throw SvcProblem("请选择运行环境并填写有效端口。")}}}
         return v
     }
 }
 struct WebsiteHome:View{
     let api:PanelAPI
-    @State private var type=""
+    @State private var type="",openRestyMissing=false
     var body:some View{
-        SvcPaged("网站",api,WebWire.base+"/search",headline:["primaryDomain","alias"],sub:["type","status","remark"],body:{p,s in var b:SvcData=["order":"descending","orderBy":"createdAt","page":p,"pageSize":30];if !s.isEmpty{b["name"]=s};if !type.isEmpty{b["type"]=type};return b}){r in WebsiteDetail(api:api,id:SvcValues.int(r["id"]))}.id(type)
+        Group{if openRestyMissing{ContentUnavailableView {Label("尚未安装 OpenResty",systemImage:"shippingbox")} description:{Text("需要安装 OpenResty 才能管理网站。")} actions:{NavigationLink("前往安装"){StoreDetails(api:api,key:"openresty")}}.navigationTitle("网站")}
+        else{SvcPaged("网站",api,WebWire.base+"/search",headline:["primaryDomain","alias"],sub:["type","status","remark"],body:{p,s in var b:SvcData=["order":"descending","orderBy":"createdAt","page":p,"pageSize":30];if !s.isEmpty{b["name"]=s;b["orderBy"]="favorite"};if !type.isEmpty{b["type"]=type};return b}){r in WebsiteDetail(api:api,id:SvcValues.int(r["id"]))}.id(type)}}
+        .task{if let raw=try? await api.request("POST",AppWire.root+"/installed/check",body:["key":"openresty","name":""]),let d=raw as? SvcData,let installed=d["isExist"] as? Bool{openRestyMissing = !installed}}
         .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{Section("新建网站"){ForEach(["static","proxy","runtime","stream"],id:\.self){k in NavigationLink(["static":"静态网站","proxy":"反向代理","runtime":"运行环境网站","stream":"TCP / UDP 转发"][k] ?? k){WebsiteCreator(api:api,kind:k)}}}
             Picker("筛选",selection:$type){Text("全部").tag("");Text("静态").tag("static");Text("代理").tag("proxy");Text("运行环境").tag("runtime");Text("四层转发").tag("stream")}
             NavigationLink("网站分组"){WebsiteGroups(api:api)};NavigationLink("证书管理"){SSLHome(api:api)};NavigationLink("OpenResty"){OpenRestyHome(api:api)}
@@ -86,7 +94,13 @@ struct WebsiteDetail:View{
 }
 struct WebsiteProperties:View{
     let api:PanelAPI,id:Int,r:SvcData
-    var body:some View{SvcFetch(load:{try await WebWire.groups(api)}){v in let gr=WebWire.options(SvcValues.rows(v),title:["name"]);SvcEditor("网站属性",[WebWire.current(r,"alias","网站标识"),WebWire.current(r,"primaryDomain","主域名"),WebWire.current(r,"remark","备注"),WebWire.current(r,"IPV6","IPv6",.toggle),WebWire.current(r,"favorite","收藏",.toggle),WebWire.current(r,"webSiteGroupId","分组",.choices(gr))]){v in var b=v;b["id"]=id;b["webSiteGroupId"]=SvcValues.int(v["webSiteGroupId"]);_=try await api.request("POST",WebWire.base+"/update",body:b)}}}
+    var body:some View{SvcFetch(load:{try await WebWire.groups(api)}){v in
+        let groups=SvcValues.rows(v),gr=WebWire.options(groups,title:["name"]),current=SvcValues.text(r["webSiteGroupId"])
+        let selected=gr.contains{$0.1==current} ? current:groups.first{($0["isDefault"] as? Bool)==true}.map{SvcValues.text($0["id"])} ?? gr.first?.1 ?? current
+        SvcEditor("网站属性",[SvcField("primaryDomain","网站名称",.text,SvcValues.text(r["primaryDomain"]),true),WebWire.current(r,"remark","备注",.longText),WebWire.current(r,"IPV6","IPv6",.toggle),WebWire.current(r,"favorite","收藏",.toggle),SvcField("webSiteGroupId","分组",gr.isEmpty ? .text:.choices(gr),selected,true)]){v in
+            var b=v;b["id"]=id;b["alias"]=SvcValues.text(r["alias"]);b["webSiteGroupId"]=SvcValues.int(v["webSiteGroupId"])
+            guard !SvcValues.text(b["alias"]).isEmpty,SvcValues.int(b["webSiteGroupId"])>0 else{throw SvcProblem("无法确认原网站标识和分组。")};_=try await api.request("POST",WebWire.base+"/update",body:b)}
+    }}
 }
 struct SiteDomains:View{
     let api:PanelAPI,id:Int

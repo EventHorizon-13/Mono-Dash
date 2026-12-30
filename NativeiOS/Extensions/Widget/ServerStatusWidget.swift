@@ -200,6 +200,8 @@ struct WidgetStore {
   }
 
   static func saveSnapshot(_ snapshot: ServerSnapshot) {
+    guard let server=servers().first(where:{$0.id==snapshot.id}),
+          server.host==snapshot.host, server.port==snapshot.port, server.isHttps==snapshot.isHttps else{return}
     var snapshots = snapshots()
     snapshots[String(snapshot.id)] = snapshot
     saveSnapshots(snapshots)
@@ -208,7 +210,8 @@ struct WidgetStore {
 
   static func selectedServer(id: String?) -> WidgetServer? {
     let servers = servers()
-    return servers.first { String($0.id) == id } ?? servers.first
+    guard let id,!id.isEmpty else{return servers.first}
+    return servers.first {String($0.id)==id}
   }
 
   static func selectedSnapshot(id: String?) -> (WidgetServer?, ServerSnapshot?) {
@@ -265,11 +268,18 @@ struct WidgetStore {
     return true
   }
 
-  static func apiKey(serverId: Int) -> String? {
+  static func apiKey(serverId:Int)->String? {
+    privateData(account:"server_\(serverId)").flatMap{String(data:$0,encoding:.utf8)}
+  }
+  static func customHeaders()->[String:String] {
+    guard let data=privateData(account:"custom_headers") else{return [:]}
+    return (try? JSONDecoder().decode([String:String].self,from:data)) ?? [:]
+  }
+  private static func privateData(account:String)->Data? {
     let query: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: keychainService,
-      kSecAttrAccount as String: "server_\(serverId)",
+      kSecAttrAccount as String: account,
       kSecAttrAccessGroup as String: keychainAccessGroup,
       kSecReturnData as String: true,
       kSecMatchLimit as String: kSecMatchLimitOne
@@ -278,7 +288,7 @@ struct WidgetStore {
     var result: AnyObject?
     let status = SecItemCopyMatching(query as CFDictionary, &result)
     guard status == errSecSuccess, let data = result as? Data else { return nil }
-    return String(data: data, encoding: .utf8)
+    return data
   }
 
   private static var decoder: JSONDecoder {
@@ -411,10 +421,11 @@ enum ServerWidgetFetcher {
     request.timeoutInterval = TimeInterval(max(5, min(settings.requestTimeoutSeconds, 300)))
     request.setValue("application/json", forHTTPHeaderField: "Accept")
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    let userAgent = settings.userAgent?.trimmingCharacters(in: .whitespacesAndNewlines)
+    let headers=WidgetStore.customHeaders()
+    let userAgent=(headers.first(where:{$0.key.lowercased()=="user-agent"})?.value ?? settings.userAgent)?.trimmingCharacters(in:.whitespacesAndNewlines)
     request.setValue(userAgent?.isEmpty == false ? userAgent! : "Mono-Dash-Widget/1.0", forHTTPHeaderField: "User-Agent")
-    for (key, value) in settings.customHeaders where key.lowercased() != "user-agent" {
-      request.setValue(value, forHTTPHeaderField: key)
+    for (key,value) in headers where key.lowercased() != "user-agent" {
+      request.setValue(value,forHTTPHeaderField:key)
     }
 
     let timestamp = String(Int(Date().timeIntervalSince1970))
@@ -422,8 +433,10 @@ enum ServerWidgetFetcher {
     request.setValue(timestamp, forHTTPHeaderField: "1Panel-Timestamp")
 
     let delegate = DashboardFetcher()
+    let config=URLSessionConfiguration.ephemeral
+    config.urlCredentialStorage=nil;config.httpCookieStorage=nil
     let session = URLSession(
-      configuration: .ephemeral,
+      configuration:config,
       delegate: delegate,
       delegateQueue: nil
     )

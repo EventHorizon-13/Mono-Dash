@@ -33,6 +33,21 @@ final class PreferencesTests:XCTestCase {
         XCTAssertEqual(gone.merged(newer).servers.count,1)
         XCTAssertEqual(newer.merged(gone).servers.count,1)
     }
+    func testMetadataChangeDoesNotDiscardKeyForEquivalentEndpoint() throws {
+        let first=upstreamRow(t0,secret:"synthetic-key")
+        var newer=upstreamRow(t1);newer.name="Renamed"
+        let a=NativeSnapshot(updatedAt:t0,servers:[first],tombstones:[:])
+        let b=NativeSnapshot(updatedAt:t1,servers:[newer],tombstones:[:])
+        let merged=try XCTUnwrap(a.merged(b).servers.first)
+        XCTAssertEqual(merged.name,"Renamed")
+        XCTAssertEqual(merged.apiKey,"synthetic-key")
+        var changed=newer;changed.host="different.invalid"
+        let different=NativeSnapshot(updatedAt:t1,servers:[changed],tombstones:[:])
+        XCTAssertNil(a.merged(different).servers.first?.apiKey)
+        XCTAssertTrue(NativeSyncRow.equivalentEndpoint(URL(string:"https://EXAMPLE.invalid/")!,URL(string:"https://example.invalid:443")!))
+        XCTAssertFalse(NativeSyncRow.equivalentEndpoint(URL(string:"https://example.invalid/path")!,URL(string:"https://example.invalid/other")!))
+        XCTAssertFalse(NativeSyncRow.equivalentEndpoint(URL(string:"https://example.invalid")!,URL(string:"http://example.invalid")!))
+    }
     func testBadSchemasAndOriginRejected() throws {
         var item=upstreamRow(t0);item.host="user@host.invalid/path"
         let invalid=NativeSnapshot(updatedAt:t1,servers:[item],tombstones:[:])

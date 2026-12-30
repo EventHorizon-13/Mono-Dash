@@ -15,6 +15,17 @@ struct NativeSyncRow: Codable, Equatable {
         let path = basePath ?? ""; guard path.isEmpty || path.hasPrefix("/") else { return nil }; c.path = path
         guard let result = c.url, result.host != nil else { return nil }; return result
     }
+    static func equivalentEndpoint(_ lhs:URL,_ rhs:URL)->Bool {
+        func canonical(_ u:URL)->String {
+            guard var c=URLComponents(url:u,resolvingAgainstBaseURL:false) else{return u.absoluteString}
+            c.scheme=c.scheme?.lowercased()
+            c.host=c.host?.lowercased()
+            if (c.scheme=="https" && c.port==443) || (c.scheme=="http" && c.port==80) { c.port=nil }
+            while c.percentEncodedPath.hasSuffix("/") { c.percentEncodedPath.removeLast() }
+            return c.string ?? u.absoluteString
+        }
+        return canonical(lhs)==canonical(rhs)
+    }
     func scrub() -> Self { var r = self; r.apiKey = nil; return r }
 }
 
@@ -38,7 +49,12 @@ struct NativeSnapshot: Codable, Equatable {
               value.tombstones.allSatisfy({ UUID(uuidString: $0.key) != nil && date($0.value) != nil }) else {
             throw NativePreferenceError.reason("不支持或损坏的 Mono Dash 同步文件，未覆盖。")
         }
-        value.servers = value.servers.map { var r=$0; r.syncId = r.syncId.lowercased(); return r }
+        value.servers = value.servers.map {
+            var r=$0; r.syncId=r.syncId.lowercased()
+            let key=r.apiKey?.trimmingCharacters(in:.whitespacesAndNewlines)
+            r.apiKey=key?.isEmpty == false ? key:nil
+            return r
+        }
         guard Set(value.servers.map(\.syncId)).count == value.servers.count else { throw NativePreferenceError.reason("同步文件有重复标识。") }
         var markers: [String:String] = [:]
         for (k,v) in value.tombstones { guard markers[k.lowercased()] == nil else { throw NativePreferenceError.reason("删除标记重复。") }; markers[k.lowercased()] = v }
@@ -73,15 +89,22 @@ struct NativeSnapshot: Codable, Equatable {
         for (id, d) in other.tombstones where Self.date(d)! > (Self.date(marks[id]) ?? .distantPast) { marks[id] = d }
         var rows: [String: NativeSyncRow] = [:]
         for r in servers + other.servers {
-            if let old = rows[r.syncId], old.date >= r.date {
-                if old.date == r.date, old.url == r.url, old.apiKey == nil, let key = r.apiKey { rows[r.syncId]?.apiKey = key }
-            } else { rows[r.syncId] = r }
+            guard let old=rows[r.syncId] else {rows[r.syncId]=r;continue}
+            // Use newest metadata. A missing key in a metadata-only copy is
+            // not a credential revocation; retain the existing value only
+            // when both records identify the exact same normalized endpoint.
+            var winner=old.date >= r.date ? old:r
+            let loser=old.date >= r.date ? r:old
+            if winner.apiKey == nil, let a=winner.url,let b=loser.url,NativeSyncRow.equivalentEndpoint(a,b) {winner.apiKey=loser.apiKey}
+            rows[r.syncId]=winner
         }
         let kept = rows.values.filter { r in (Self.date(marks[r.syncId]) ?? .distantPast) < r.date }
             .sorted { ($0.sortIndex ?? 0,$0.syncId) < ($1.sortIndex ?? 0,$1.syncId) }
         return .init(updatedAt: Self.stamp(max(Self.date(updatedAt) ?? .distantPast, Self.date(other.updatedAt) ?? .distantPast)), servers: kept, tombstones: marks)
     }
 }
+
+extension Notification.Name { static let nativeRequestHeadersChanged = Self("MonoDash.RequestHeadersChanged") }
 
 enum NativeRequestPrefs {
     static func headers() throws -> [String:String] {
@@ -100,5 +123,6 @@ enum NativeRequestPrefs {
             result[k]=v
         }
         try PrivateItems.put(result.isEmpty ? nil : try JSONEncoder().encode(result), key:"http.headers")
+        NotificationCenter.default.post(name:.nativeRequestHeadersChanged,object:nil)
     }
 }

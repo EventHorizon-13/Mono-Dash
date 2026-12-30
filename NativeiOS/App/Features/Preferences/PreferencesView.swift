@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import SwiftUI
 import UniformTypeIdentifiers
+import UIKit
 
 struct PreferencesView:View {
     @ObservedObject var store:ServerStore
@@ -13,6 +14,7 @@ struct PreferencesView:View {
     @AppStorage("mono.refresh.seconds") private var interval=5
     @AppStorage("mono.timeout") private var timeout=60
     @AppStorage("mono.live.enabled") private var live=true
+    @AppStorage("mono.widget.headers") private var widgetHeaders=false
     init(store:ServerStore) { self.store=store }
     var body:some View {
         List {
@@ -41,6 +43,11 @@ struct PreferencesView:View {
                 NavigationLink { HeadersEditor() } label: { Label("自定义请求头",systemImage:"network") }
                 Toggle("实时活动",isOn:$live).onChange(of:live){ _,v in if !v { Task {await NativeActivity.clear()} }}
             }
+            Section {
+                Toggle("允许小组件使用自定义请求头",isOn:$widgetHeaders)
+                    .disabled(!NativeWidgetBridge.available)
+                if !NativeWidgetBridge.available { Text("此安装未获得 Apple App Group，小组件无法读取服务器资料。").font(.footnote).foregroundStyle(.secondary) }
+            } header:{Text("小组件")} footer:{Text("仅在你允许时，小组件才会通过分隔的共享钥匙串读取自定义请求头。这些请求头可能包含身份凭据。")}
             Section("支持") {
                 NavigationLink { CacheTools() } label: { Label("缓存管理",systemImage:"internaldrive") }
                 NavigationLink { MonoAbout() } label: { Label("关于与许可证",systemImage:"info.circle") }
@@ -73,31 +80,74 @@ private struct HeadersEditor:View {
     @State var content=""; @State var status:String?
     var body:some View {
         Form {
-            Section { TextEditor(text:$content).autocorrectionDisabled().textInputAutocapitalization(.never).font(.system(.body,design:.monospaced)).frame(minHeight:132) } header:{Text("自定义请求头")} footer:{Text("每行一个“名称: 值”。仅保存在此设备的钥匙串，会发给你添加的面板；不会导出或分发给小组件。")}
+            Section { TextEditor(text:$content).autocorrectionDisabled().textInputAutocapitalization(.never).font(.system(.body,design:.monospaced)).frame(minHeight:132) } header:{Text("自定义请求头")} footer:{Text("每行一个“名称: 值”。仅保存在此设备的钥匙串，会发给你添加的面板；不会导出。小组件默认无法读取，除非你在设置中明确允许。")}
             Button("保存"){do{try NativeRequestPrefs.putHeaders(content);status="已保存。"}catch{status=error.localizedDescription}}
             if let status {Text(status).foregroundStyle(.secondary)}
         }.navigationTitle("请求头").task{do{content=try NativeRequestPrefs.headers().sorted{$0.key<$1.key}.map{"\($0.key): \($0.value)"}.joined(separator:"\n")}catch{status=error.localizedDescription}}
     }
 }
+private enum NativeLocalCache {
+    private static var folder:URL?{FileManager.default.urls(for:.cachesDirectory,in:.userDomainMask).first}
+    static func size()throws->Int64 {
+        let fm=FileManager.default
+        guard let folder, let files=fm.enumerator(at:folder,includingPropertiesForKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey],options:[]) else{return 0}
+        var total:Int64=0
+        for case let file as URL in files {
+            let values=try file.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey])
+            if values.isSymbolicLink == true {files.skipDescendants();continue}
+            if values.isRegularFile == true {total+=Int64(values.fileSize ?? 0)}
+        }
+        return total
+    }
+    static func clear()throws {
+        guard let folder else{return}
+        let fm=FileManager.default
+        for item in try fm.contentsOfDirectory(at:folder,includingPropertiesForKeys:[.isSymbolicLinkKey]) {
+            do {try fm.removeItem(at:item)}
+            catch let err as NSError where err.domain==NSCocoaErrorDomain && err.code==NSFileNoSuchFileError {continue}
+        }
+    }
+}
 private struct CacheTools:View {
-    @State var confirm=false; @State var text=""
+    @State var confirm=false;@State var text="";@State var busy=false;@State var error:String?
     private let cache=URLCache.shared
     var body:some View {
         Form {
-            Section {LabeledContent("网络响应缓存",value:text)}
-            Button("清理网络缓存",role:.destructive){confirm=true}
-        }.navigationTitle("缓存管理").onAppear{measure()}
-        .confirmationDialog("清理此应用的网络缓存？",isPresented:$confirm){Button("清理缓存",role:.destructive){cache.removeAllCachedResponses();measure()}} message:{Text("不会删除服务器、API 密钥、备忘或已导出的文件。")}
+            Section {
+                LabeledContent("网络响应缓存",value:ByteCountFormatter.string(fromByteCount:Int64(cache.currentDiskUsage+cache.currentMemoryUsage),countStyle:.file))
+                LabeledContent("应用缓存目录",value:text)
+            } footer:{Text("保留下载管理器的文件、服务器资料、API 密钥和备忘录。正在进行的传输使用的临时目录不在清理范围内。")}
+            Button("清理缓存",role:.destructive){confirm=true}.disabled(busy)
+            if busy {ProgressView()}
+            if let error {Text(error).foregroundStyle(.secondary)}
+        }.navigationTitle("缓存管理").task{await measure()}
+        .confirmationDialog("清理此应用的缓存？",isPresented:$confirm){Button("清理缓存",role:.destructive){Task {await clear()}}} message:{Text("不会删除服务器、API 密钥、备忘或已导出的文件。")}
     }
-    private func measure(){text=ByteCountFormatter.string(fromByteCount:Int64(cache.currentDiskUsage+cache.currentMemoryUsage),countStyle:.file)}
+    private func measure()async {
+        do {let size=try await Task.detached {try NativeLocalCache.size()}.value
+            text=ByteCountFormatter.string(fromByteCount:size,countStyle:.file)
+        }catch{self.error=error.localizedDescription;text="—"}
+    }
+    private func clear()async {
+        guard !busy else{return};busy=true;error=nil
+        defer{busy=false}
+        cache.removeAllCachedResponses()
+        do {try await Task.detached {try NativeLocalCache.clear()}.value}
+        catch{self.error=error.localizedDescription}
+        await measure()
+    }
 }
 private struct MonoAbout:View {
+    @State private var copied=false
     var body:some View {
         let info=Bundle.main.infoDictionary ?? [:]
         Form {
             Section {LabeledContent("版本",value:(info["CFBundleShortVersionString"] as? String ?? "—") + " (" + (info["CFBundleVersion"] as? String ?? "—") + ")");Text("原生 iOS 客户端，基于 Mono Dash 的协议、组件与设计。")}
             Section("项目与帮助") {
                 Link("本分支源码",destination:URL(string:"https://github.com/EventHorizon-13/Mono-Dash/tree/ios26-native")!)
+                Button(copied ? "已复制仓库链接":"复制仓库链接",systemImage:"doc.on.doc"){
+                    UIPasteboard.general.string="https://github.com/EventHorizon-13/Mono-Dash";copied=true
+                }
                 Link("Mono Dash 原项目",destination:URL(string:"https://github.com/nowubh/Mono-Dash")!)
                 Link("社区支持",destination:URL(string:"https://t.me/mono_dash")!)
                 Link("原项目隐私政策",destination:URL(string:"https://github.com/nowubh/Mono-Dash/blob/main/PRIVACY.zh-CN.md")!)
@@ -144,6 +194,7 @@ private struct PortableProfiles:FileDocument {
 private struct MonoSyncView:View {
     @ObservedObject var store:ServerStore; @ObservedObject var sync=NativeSync.shared
     @AppStorage("mono.cloud.enabled") var cloud=false; @AppStorage("mono.dav.enabled") var dav=false
+    @AppStorage("mono.cloud.keys") var cloudKeys=false
     @AppStorage("mono.sync.last") var last=0.0
     @State var importing=false; @State var exporting=false; @State var doc:PortableProfiles?
     @State var review:NativeSnapshot?; @State var reviewVisible=false; @State var importKeys=false; @State var report:String?
@@ -151,15 +202,18 @@ private struct MonoSyncView:View {
         Form {
             Section {
                 Toggle("iCloud 同步",isOn:$cloud).onChange(of:cloud){_,v in if v { run() }}
-            } footer:{Text("在同一 Apple 账户下同步服务器地址和名称，不同步 API 密钥。侧载签名必须具备 iCloud 能力。")}
+                if cloud {
+                    Toggle("包含服务器 API 密钥",isOn:$cloudKeys).onChange(of:cloudKeys){_,_ in run()}
+                }
+            } footer:{Text("在同一 Apple 账户下同步服务器地址和名称。默认不上传 API 密钥；选择包含密钥后，它们将存储在账户的 iCloud 键值数据中。侧载签名必须具备 iCloud 能力。")}
             Section {
                 NavigationLink { DAVSettings(store:store) } label:{LabeledContent("WebDAV",value:dav ? "已开启":"未开启")}
                 if cloud || dav {
                     Button{run()} label:{HStack{Text("立即同步");Spacer();if sync.busy {ProgressView()}}}.disabled(sync.busy)
-                    if last>0 {LabeledContent("上次成功",value:Date(timeIntervalSince1970:last).formatted())}
+                    if last>0 {LabeledContent("最近一次合并",value:Date(timeIntervalSince1970:last).formatted())}
                     if let note=sync.status {Text(note).font(.footnote).foregroundStyle(.secondary)}
                 }
-            } footer:{Text("启动应用、修改服务器、回到前台或网络恢复时自动同步。")}
+            } footer:{Text("启动应用、修改服务器、回到前台或网络恢复时自动同步，并在前台每分钟重试。")}
             Section("迁移") {
                 Button("从文件导入",systemImage:"square.and.arrow.down"){importing=true}
                 Button("导出服务器资料",systemImage:"square.and.arrow.up"){do{doc=PortableProfiles(data:try sync.export(store));exporting=true}catch{report=error.localizedDescription}}

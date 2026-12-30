@@ -21,12 +21,12 @@ private final class TransferMeter: NSObject, URLSessionDownloadDelegate, URLSess
     }
 }
 extension FileDesk {
-    func upload(_ local: URL, to path: String, progress: @escaping @Sendable (Double) -> Void) async throws {
+    func upload(_ local: URL, to path: String, overwrite:Bool=false, progress: @escaping @Sendable (Double) -> Void) async throws {
         let scoped = local.startAccessingSecurityScopedResource()
         defer { if scoped { local.stopAccessingSecurityScopedResource() } }
         let name = try FilePaths.leaf(local.lastPathComponent)
         let dir = try FilePaths.absolute(path)
-        try await verifyAvailable(FilePaths.join(dir,name))
+        if !overwrite {try await verifyAvailable(FilePaths.join(dir,name))}
         let attrs = try local.resourceValues(forKeys:[.isRegularFileKey,.fileSizeKey])
         guard attrs.isRegularFile == true, let count = attrs.fileSize else { throw FileDeskError.message("请选择文件，不要选择文件夹。") }
         let chunked = count > FileTransferWire.singleLimit
@@ -39,20 +39,21 @@ extension FileDesk {
             let bytes = try handle.read(upToCount:max(1,expected)) ?? Data()
             guard bytes.count == expected else { throw FileDeskError.message("源文件在上传期间发生了变化") }
             let boundary = "MonoDash-" + UUID().uuidString
-            let data = try FileTransferWire.multipart(bytes,name:name,directory:dir,index:i,chunks:chunks,chunked:chunked,boundary:boundary)
+            let data = try FileTransferWire.multipart(bytes,name:name,directory:dir,index:i,chunks:chunks,chunked:chunked,boundary:boundary,overwrite:overwrite)
             var req = try api.signedRequest("POST", "/api/v2/files/" + (chunked ? "chunkupload" : "upload"))
             req.setValue("multipart/form-data; boundary=\(boundary)",forHTTPHeaderField:"Content-Type")
             let meter = TransferMeter { p in progress((Double(i*len)+min(1,p)*Double(expected))/Double(max(1,count))) }
             let (reply,response) = try await api.session.upload(for:req, from:data, delegate:meter)
+            try Task.checkCancellation()
             try FileTransferWire.validate(response,uploadJSON:reply)
         }
         progress(1)
     }
     func download(_ item: PanelFile, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
-        guard !item.directory else { throw FileDeskError.message("请先将文件夹压缩后下载。") }
+        guard !item.directory && !item.special else { throw FileDeskError.message("请先将文件夹压缩后下载。") }
         let req = try api.signedRequest("GET","/api/v2/files/download",query:["path":item.path,"operateNode":"local"])
         let (tmp,response) = try await api.session.download(for:req, delegate:TransferMeter(progress:progress))
-        try FileTransferWire.validate(response)
+        try Task.checkCancellation();try FileTransferWire.validate(response)
         // 1Panel may send an error envelope instead of the requested bytes.
         if (response as? HTTPURLResponse)?.value(forHTTPHeaderField:"Content-Disposition") == nil,
            response.mimeType == "application/json", let count = try? tmp.resourceValues(forKeys:[.fileSizeKey]).fileSize, count < 256_000,
@@ -76,4 +77,3 @@ struct PanelQuickLook: UIViewControllerRepresentable {
         func previewController(_ controller:QLPreviewController,previewItemAt index:Int)->QLPreviewItem {url as NSURL}
     }
 }
-

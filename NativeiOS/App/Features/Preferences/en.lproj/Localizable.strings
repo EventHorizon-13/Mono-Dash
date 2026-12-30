@@ -625,3 +625,17 @@
 "默认" = "Default";
 "默认文档" = "Default Document";
 "默认访问地址" = "Default Access Address";
+"允许小组件使用自定义请求头" = "Allow custom headers in widgets";
+"此安装未获得 Apple App Group，小组件无法读取服务器资料。" = "This installation lacks an Apple App Group; widgets cannot read server profiles.";
+"小组件" = "Widgets";
+"仅在你允许时，小组件才会通过分隔的共享钥匙串读取自定义请求头。这些请求头可能包含身份凭据。" = "Widgets only read custom headers from a separate shared Keychain with your permission. Headers may contain credentials.";
+"在同一 Apple 账户下同步服务器地址和名称。默认不上传 API 密钥；选择包含密钥后，它们将存储在账户的 iCloud 键值数据中。侧载签名必须具备 iCloud 能力。" = "Sync server names and addresses within the same Apple account. API keys are omitted by default; enabling keys stores them in your account's iCloud key-value data. Sideloading requires the iCloud capability.";
+"启动应用、修改服务器、回到前台或网络恢复时自动同步，并在前台每分钟重试。" = "Sync on launch, profile edits, foreground entry and network recovery, and retry every minute in the foreground.";
+"最近一次合并" = "Last merge";
+"应用缓存目录" = "App cache directory";
+"保留下载管理器的文件、服务器资料、API 密钥和备忘录。正在进行的传输使用的临时目录不在清理范围内。" = "Retains downloaded files, server profiles, API keys and notes. Temporary directories used by active transfers are excluded.";
+"清理此应用的缓存？" = "Clear this app's cache?";
+"已复制仓库链接" = "Repository link copied";
+"复制仓库链接" = "Copy repository link";
+"随机颜色反馈" = "Random color feedback";
+"为防止旁人判断，输入时随机显示红绿提示，仅按解锁后校验真实密码。" = "Red or green feedback is randomized to prevent observers from inferring the passcode. The real code is checked only after tapping Unlock.";

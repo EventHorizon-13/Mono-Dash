@@ -32,7 +32,7 @@ struct RuntimeDetailPage:View{
     let api:PanelAPI,id:Int
     var body:some View{SvcFetch(load:{try await api.request("GET",RuntimeWire.root+"/\(id)")}){v in let d=v as? SvcData ?? [:],t=SvcValues.text(d["type"]),n=SvcValues.first(d,["container","containerName"])
         List{Section{SvcFacts(d,[("name","实例名称"),("type","类型"),("version","版本"),("image","镜像"),("codeDir","项目位置"),("path","运行目录"),("port","端口"),("status","状态"),("message","说明"),("remark","备注"),("updatedAt","更新于")])}
-            Section("配置"){NavigationLink("编辑环境"){RuntimeEditor(api:api,type:t,appID:SvcValues.int(d["appID"]),version:SvcValues.text(d["version"]),existing:d)}
+            Section("配置"){if let project=d["codeDir"] as? String,project.hasPrefix("/"){NavigationLink("打开项目目录"){FilesHome(api:api,initialPath:project)}};if let config=d["path"] as? String,config.hasPrefix("/"){NavigationLink("打开配置目录"){FilesHome(api:api,initialPath:config)}};NavigationLink("编辑环境"){RuntimeEditor(api:api,type:t,appID:SvcValues.int(d["appID"]),version:SvcValues.text(d["version"]),existing:d)};NavigationLink("选择其他运行环境版本"){RuntimeEditVersions(api:api,existing:d)}
                 if t=="node",!SvcValues.text(d["codeDir"]).isEmpty {NavigationLink("项目脚本"){NodeScripts(api:api,path:SvcValues.text(d["codeDir"]))}}
                 if t=="php"{NavigationLink("PHP 扩展组"){PHPExtensionGroups(api:api)}}
             }
@@ -42,6 +42,19 @@ struct RuntimeDetailPage:View{
                 SvcAction("删除运行环境",detail:"将移除「\(SvcValues.text(d["name"]))」。",destructive:true){_=try await api.request("POST",RuntimeWire.root+"/del",body:["id":id,"forceDelete":false])}
             }
         }.navigationTitle(SvcValues.text(d["name"]))
+    }}
+}
+struct RuntimeEditVersions:View{
+    let api:PanelAPI,existing:SvcData
+    var body:some View{SvcFetch(load:{
+        let id=SvcValues.int(existing["appID"]),type=SvcValues.text(existing["type"])
+        let raw=try await api.request("POST",AppWire.root+"/search",body:["page":1,"pageSize":100,"type":type,"tags":[String](),"name":"","resource":"all","showCurrentArch":false])
+        guard let app=SvcValues.rows(raw).first(where:{SvcValues.int($0["id"])==id}),!SvcValues.text(app["key"]).isEmpty else{throw SvcProblem("商店中找不到当前实例的原模板。")}
+        return try await api.request("GET",AppWire.root+"/"+SvcValues.path(SvcValues.text(app["key"])))
+    }){v in let data=v as? SvcData ?? [:],versions=data["versions"] as? [String] ?? []
+        List{if versions.isEmpty{ContentUnavailableView("没有可选版本",systemImage:"tray")}
+            ForEach(versions,id:\.self){version in NavigationLink{RuntimeEditor(api:api,type:SvcValues.text(existing["type"]),appID:SvcValues.int(existing["appID"]),version:version,existing:existing)}label:{if version==SvcValues.text(existing["version"]){LabeledContent(version,value:"当前版本")}else{Text(version)}}}
+        }.navigationTitle("选择版本")
     }}
 }
 struct NodeScripts:View{

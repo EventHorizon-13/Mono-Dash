@@ -118,7 +118,10 @@ private struct ProfileLibrary:View {
                     ForEach(shown){ entry in
                         VStack(alignment:.leading, spacing:4) {
                         Button{open(entry,nil)} label:{ProfileCard(server:entry,snapshot:snapshots[entry.id])}
-                            .buttonStyle(.plain).accessibilityIdentifier("server.\(entry.id)")
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(Text(verbatim:entry.name))
+                            .accessibilityValue(Text(verbatim:snapshots[entry.id]?.error ?? entry.baseURL.absoluteString))
+                            .accessibilityIdentifier("server.\(entry.id)")
                             .contextMenu {
                                 Button("编辑",systemImage:"pencil"){editor=ProfileFormID(entry:entry)}
                                 Button("备忘录",systemImage:"note.text"){memoEntry=entry}

@@ -56,7 +56,14 @@ final class NativePurchase: ObservableObject {
     }
     func mayAdd(currentCount: Int) -> Bool { currentCount < 1 || isUnlimited }
     func start() async {
-        if NativeRevenueBridge.shared.isConfigured { await refresh();return }
+        if NativeRevenueBridge.shared.isConfigured {
+            if observer == nil {
+                observer=Task{[weak self] in
+                    await NativeRevenueBridge.shared.observe{[weak self] active in self?.isUnlimited=active}
+                }
+            }
+            await refresh();return
+        }
         if observer == nil {
             observer = Task { [weak self] in
                 for await result in Transaction.updates {

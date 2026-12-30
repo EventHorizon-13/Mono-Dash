@@ -7,3 +7,6 @@
 **签名/侧载**：设备需 iOS 26.0+。独立 bundle ID 不会读取另一 App 的钥匙串，须重新输入 API 密钥或导入已授权备份。Widget/Live Activity、应用组与 iCloud KVS 取决于实际开发团队、描述文件、重签工具和系统授权；本分支不能替其他开发者签名或复用其 App Store 购买。无签名 IPA 需自行合法签名。对于内网，自签证书请先安装并信任自己的 CA，不会忽略证书错误。
 
 **密码与数据**：API 密钥写入设备钥匙串，不进入普通服务器资料 JSON。服务器响应中涉及写操作、终端、删除或重启的部分不要在生产服务器上练习；首次试用推荐专用临时面板和备份。项目包含英文/中文的上游资源；本原生移植测试分支的翻译和功能对照以实测为准。
+
+
+**逐项对照（不是验收报告）**：[主页/导航](Tools/audit-home.md) · [文件与终端](Tools/audit-files.md) · [容器/主机](Tools/audit-operations.md) · [网站/数据库/应用](Tools/audit-services.md) · [系统管理](Tools/audit-system.md) · [偏好/同步/Apple 集成](Tools/audit-preferences.md)。各份对照记录原版操作、原生入口以及仍须真实面板或签名设备验证的项目。普通管理页不使用 WebView；从数据库工具打开外部 phpMyAdmin、Adminer 或 pgAdmin 时，显示的是系统 Safari 视图。

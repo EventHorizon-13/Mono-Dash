@@ -4,6 +4,7 @@ import Foundation
 extension FileDesk {
     /// Build a disposable archive for the explicit "download as ZIP" action. Never delete source files.
     func bundle(_ files:[PanelFile],progress:@escaping @Sendable(Double)->Void) async throws ->URL {
+        try Task.checkCancellation()
         let paths=Array(Set(files.map(\.path))).sorted()
         guard !paths.isEmpty,!paths.contains("/"),!paths.contains("/tmp") else{throw FileDeskError.message("不能在归档自身所在的目录或根目录内创建临时压缩包。")}
         let name="monodash-"+UUID().uuidString+".zip",path="/tmp/"+name
@@ -48,4 +49,3 @@ extension FileDesk {
         };return false
     }
 }
-

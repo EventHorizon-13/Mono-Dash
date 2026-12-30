@@ -37,6 +37,7 @@ jobs:
             NativeiOS/out/NativeTests.xcresult
             NativeiOS/out/tests.log
             NativeiOS/out/device.log
+            NativeiOS/out/native-linkage.txt
             NativeiOS/out/fixture.log
             NativeiOS/out/screens/
           if-no-files-found: warn

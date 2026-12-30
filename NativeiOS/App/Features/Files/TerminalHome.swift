@@ -108,7 +108,7 @@ private final class PinnedTerminals {
     func available(_ server:UUID)->[PanelTerminalTarget]{sessions.keys.filter{$0.server==server}.map(\.target).sorted{$0.title<$1.title}}
 }
 @MainActor enum NativeTerminalSessions {
-    static func end(server:UUID){PinnedTerminals.shared.end(server:server)}
+    static func end(server:UUID){PinnedTerminals.shared.end(server:server);FileTransferCenter.invalidate(server:server)}
     static func endAll(){PinnedTerminals.shared.end(server:nil)}
 }
 private struct PanelTerminalView:UIViewRepresentable {
@@ -124,6 +124,16 @@ struct TerminalHome:View {
     init(api:PanelAPI,target:PanelTerminalTarget = .host) {
         _tty=StateObject(wrappedValue:PinnedTerminals.shared.acquire(api,target))
     }
+    private var shortcutBar:some View {
+        let keys:[(String,UInt8)]=[("Enter",13),("Esc",27),("Tab",9),("Ctrl+C",3),("Ctrl+D",4),("Ctrl+L",12)]
+        return ScrollView(.horizontal,showsIndicators:false){
+            HStack(spacing:12){
+                Button{_ = UIApplication.shared.sendAction(Selector(("copy:")),to:tty.canvas,from:nil,for:nil)}label:{Image(systemName:"document.on.document")}.accessibilityLabel("复制选中文字")
+                Button{_ = UIApplication.shared.sendAction(Selector(("paste:")),to:tty.canvas,from:nil,for:nil)}label:{Image(systemName:"document.on.clipboard")}.accessibilityLabel("粘贴到终端")
+                ForEach(Array(keys.enumerated()),id:\.offset){_,entry in Button(entry.0){tty.transmit(PanelPTY.command(Data([entry.1])))}.font(.callout.monospaced())}
+            }.buttonStyle(.borderless).padding(.horizontal,14).padding(.vertical,8)
+        }.background(.bar)
+    }
     var body:some View {
         VStack(spacing:0){
             if case .connected = tty.status {} else {
@@ -135,6 +145,8 @@ struct TerminalHome:View {
                 }
             }
             PanelTerminalView(tty:tty).frame(maxWidth:.infinity,maxHeight:.infinity)
+            if tty.status == .connected {shortcutBar}
+
         }.navigationTitle(tty.caption.isEmpty ? tty.target.title:tty.caption).navigationBarTitleDisplayMode(.inline)
         .toolbar {ToolbarItem(placement:.topBarTrailing){Menu{
             Button("显示键盘",systemImage:"keyboard"){_ = tty.canvas.becomeFirstResponder()}
@@ -149,4 +161,3 @@ struct TerminalHome:View {
         .confirmationDialog("断开当前会话？",isPresented:$confirmClose,titleVisibility:.visible){Button("断开",role:.destructive){tty.close()};Button("取消",role:.cancel){}}
     }
 }
-

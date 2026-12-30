@@ -41,6 +41,15 @@ struct RCOption:Identifiable {
         throw unavailable
         #endif
     }
+    func observe(_ update:@escaping @MainActor (Bool)->Void) async {
+        #if canImport(RevenueCat)
+        guard let service=try? service() else{return}
+        for await info in service.customerInfoStream {
+            if Task.isCancelled{return}
+            update(info.entitlements[entitlement]?.isActive == true)
+        }
+        #endif
+    }
     func offerings() async throws->[RCOption] {
         #if canImport(RevenueCat)
         let result=try await service().offerings();packages=result.all["default"]?.availablePackages ?? []

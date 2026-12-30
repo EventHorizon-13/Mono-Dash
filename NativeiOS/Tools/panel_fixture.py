@@ -71,6 +71,7 @@ class Panel(BaseHTTPRequestHandler):
           "/api/v2/files/search":{"path":"/","items":[{"name":"fixture.txt","path":"/fixture.txt","isDir":False,"size":13,"mode":"0644"}],"itemTotal":1},
           "/api/v2/files/read":{"path":"/fixture.txt","name":"fixture.txt","content":"Fixture file."},
           "/api/v2/files/content":{"path":"/fixture.txt","name":"fixture.txt","content":"Fixture file."},
+          "/api/v2/apps/installed/check":{"isExist":True,"status":"Running","appInstallId":9},
           "/api/v2/websites/11":{"id":11,"primaryDomain":"fixture.invalid","alias":"fixture","status":"Running","type":"static","protocol":"HTTP","remark":"Fixture website detail from API","siteDir":"/public","webSiteGroupId":1},
           "/api/v2/websites/search":{"total":1,"items":[{"id":11,"primaryDomain":"fixture.invalid","alias":"fixture","status":"Running"}]},
           "/api/v2/containers/search":{"total":1,"items":[{"containerID":"fixture","containerName":"Fixture Container","name":"Fixture Container","state":"running"}]},

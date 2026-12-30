@@ -38,22 +38,31 @@ enum SysAccount {
         if let v=value as? SysObject{return v};if let s=value as? String, let o=(try? JSONSerialization.jsonObject(with:Data(s.utf8))) as? SysObject{return o};return [:]
     }
     static func encode(_ v:String)->String {Data(v.utf8).base64EncodedString()}
+    static func validateSave(_ type:String,_ fields:[String:String])throws{
+        let get:(String)->String={fields[$0,default:""].trimmingCharacters(in:.whitespacesAndNewlines)}
+        guard !get("name").isEmpty else{throw SysError.invalid("请填写备份账号名称。")}
+        if ["OneDrive","GoogleDrive","ALIYUN"].contains(type){
+            guard !get("refresh_token").isEmpty else{throw SysError.invalid("请填写刷新令牌。")}
+        }else if type != "LOCAL"{
+            guard !get("accessKey").isEmpty,!(fields["credential"] ?? "").isEmpty else{throw SysError.invalid("请填写访问账号和凭据。")}
+        }
+    }
     static func payload(_ type:String,_ fields:[String:String],_ original:SysObject)throws->SysObject{
         func get(_ k:String)->String{fields[k,default:""]}
-        var vars=object(original["vars"])
+        var vars=object(original["varsJson"] ?? original["vars"])
         switch type {
         case "SFTP":
-            guard let p=Int(get("port")),(1...65535).contains(p) else{throw SysError.invalid("SFTP 端口应为 1–65535。")};vars["address"]=get("address");vars["port"]=p;vars["authMode"]=get("authMode")
+            guard let p=Int(get("port")),(1...65535).contains(p) else{throw SysError.invalid("SFTP 端口应为 1–65535。")};vars["address"]=get("address").trimmingCharacters(in:.whitespacesAndNewlines);vars["port"]=p;vars["authMode"]=get("authMode")
             if get("authMode")=="key"{vars["passPhrase"]=get("passPhrase")}else{vars.removeValue(forKey:"passPhrase")}
-        case "WebDAV":vars["address"]=get("address")
-        case "KODO":vars["domain"]=get("domain")
-        case "GoogleDrive","OneDrive":vars["refresh_token"]=get("refresh_token");vars["isCN"]=get("isCN")
-        case "ALIYUN":vars["refresh_token"]=get("refresh_token");vars["drive_id"]=get("drive_id")
+        case "WebDAV":vars["address"]=get("address").trimmingCharacters(in:.whitespacesAndNewlines)
+        case "KODO":vars["domain"]=get("domain").trimmingCharacters(in:.whitespacesAndNewlines)
+        case "GoogleDrive","OneDrive":vars["refresh_token"]=get("refresh_token").trimmingCharacters(in:.whitespacesAndNewlines);vars["isCN"]=get("isCN")
+        case "ALIYUN":vars["refresh_token"]=get("refresh_token").trimmingCharacters(in:.whitespacesAndNewlines);vars["drive_id"]=get("drive_id").trimmingCharacters(in:.whitespacesAndNewlines)
         case "UPYUN","LOCAL":break
-        default:vars["endpoint"]=get("endpoint");vars["region"]=get("region")
+        default:vars["endpoint"]=get("endpoint").trimmingCharacters(in:.whitespacesAndNewlines);if get("region").isEmpty{vars.removeValue(forKey:"region")}else{vars["region"]=get("region")}
         }
         guard let json=String(data:try JSONSerialization.data(withJSONObject:vars),encoding:.utf8) else{throw SysError.shape}
-        var result:SysObject=["name":get("name").trimmingCharacters(in:.whitespacesAndNewlines),"type":type,"bucket":get("bucket"),"backupPath":get("backupPath"),"accessKey":encode(get("accessKey")),"credential":encode(get("credential")),"vars":json]
+        var result:SysObject=["name":get("name").trimmingCharacters(in:.whitespacesAndNewlines),"type":type,"bucket":get("bucket").trimmingCharacters(in:.whitespacesAndNewlines),"backupPath":get("backupPath").trimmingCharacters(in:.whitespacesAndNewlines),"accessKey":encode(get("accessKey").trimmingCharacters(in:.whitespacesAndNewlines)),"credential":encode(get("credential")),"vars":json]
         if let id=sysInt(original["id"]){result["id"]=id}
         return result
     }
@@ -62,6 +71,17 @@ struct SysTreeLeaf:Identifiable{
     var id:String;var label:String;var depth:Int;var disabled:Bool;var selected:Bool; var size:Any?
 }
 enum SysTree {
+    static func toggle(_ id:String,on:Bool,in roots:[SysObject],checked:Set<String>)->Set<String>{
+        var result=checked
+        func visit(_ list:[SysObject],_ inherited:Bool,_ depth:Int){
+            guard depth<40 else{return}
+            for node in list {let key=sysText(node["id"],"");let affected=inherited || key==id
+                if affected,!key.isEmpty,node["isDisable"] as? Bool != true{if on{result.insert(key)}else{result.remove(key)}}
+                visit(node["children"] as? [SysObject] ?? [],affected,depth+1)
+            }
+        }
+        visit(roots,false,0);return result
+    }
     static func flatten(_ roots:[SysObject],depth:Int=0)->[SysTreeLeaf]{
         guard depth<40 else{return []}
         return roots.flatMap{ item->[SysTreeLeaf] in
@@ -91,5 +111,52 @@ enum SysCounters {
     static func rate(previous:Any?,current:Any?,seconds:Double)->Double?{
         guard seconds.isFinite,seconds>0,let a=sysNum(previous),let b=sysNum(current),a>=0,b>=a else{return nil}
         return (b-a)/seconds
+    }
+}
+
+enum SysPanelSettings {
+    static func validEntrance(_ value:String)->Bool{
+        (5...116).contains(value.count) && value.utf8.allSatisfy{(48...57).contains($0)||(65...90).contains($0)||(97...122).contains($0)}
+    }
+}
+
+enum SysSchedule {
+    static let modes=["自定义","每天","每周","每月","每小时","每隔 N 天","每隔 N 小时","每隔 N 分钟"]
+    static func expression(_ mode:String,_ d:[String:String])throws->String{
+        func number(_ key:String,_ range:ClosedRange<Int>)throws->Int {
+            guard let n=Int(d[key,default:""]),range.contains(n) else{throw SysError.invalid("计划时间设置无效。")};return n
+        }
+        if mode=="自定义"{let x=d["spec",default:""].trimmingCharacters(in:.whitespacesAndNewlines);guard !x.isEmpty else{throw SysError.invalid("计划表达式不能为空。")};return x}
+        if mode=="每隔 N 分钟"{return "@every \(try number("interval",1...60))m"}
+        let m=try number("minute",0...59)
+        if mode=="每小时"{return "\(m) * * * *"}
+        if mode=="每隔 N 小时"{return "\(m) */\(try number("interval",1...24)) * * *"}
+        let h=try number("hour",0...23)
+        switch mode{
+        case "每天":return "\(m) \(h) * * *"
+        case "每周":return "\(m) \(h) * * \(try number("weekday",0...6))"
+        case "每月":return "\(m) \(h) \(try number("day",1...31)) * *"
+        case "每隔 N 天":return "\(m) \(h) */\(try number("day",1...31)) * *"
+        default:throw SysError.invalid("计划周期未知。")
+        }
+    }
+    static func read(_ expression:String,custom:Bool)->(String,[String:String]){
+        var d=["spec":expression,"hour":"2","minute":"0","day":"1","weekday":"1","interval":"1"]
+        guard !custom else{return ("自定义",d)}
+        let p=expression.split(separator:" ").map(String.init)
+        if p.count==2,p[0]=="@every",p[1].hasSuffix("m"),let n=Int(p[1].dropLast()),(1...60).contains(n){d["interval"]=String(n);return ("每隔 N 分钟",d)}
+        guard p.count==5,p[3]=="*",let m=Int(p[0]),(0...59).contains(m) else{return ("自定义",d)}
+        d["minute"]=String(m)
+        if p[2]=="*",p[4]=="*" {
+            if p[1]=="*"{return ("每小时",d)}
+            if p[1].hasPrefix("*/"),let h=Int(p[1].dropFirst(2)),(1...24).contains(h){d["interval"]=String(h);return ("每隔 N 小时",d)}
+        }
+        guard let h=Int(p[1]),(0...23).contains(h) else{return ("自定义",d)}
+        d["hour"]=String(h)
+        if p[2]=="*",p[4]=="*"{return ("每天",d)}
+        if p[2]=="*",let w=Int(p[4]),(0...6).contains(w){d["weekday"]=String(w);return ("每周",d)}
+        if p[4]=="*",let day=Int(p[2]),(1...31).contains(day){d["day"]=String(day);return ("每月",d)}
+        if p[4]=="*",p[2].hasPrefix("*/"),let day=Int(p[2].dropFirst(2)),(1...31).contains(day){d["day"]=String(day);return ("每隔 N 天",d)}
+        return ("自定义",d)
     }
 }

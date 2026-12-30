@@ -33,4 +33,3 @@ struct SysRemotePathPicker:View{
         if !Task.isCancelled && p==page && dir==path{busy=false}
     }
 }
-
