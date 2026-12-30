@@ -56,12 +56,15 @@ sim_id() {
   if [[ ! -s out/simulator.udid ]]; then echo "Missing prepared simulator ID" >&2; return 1; fi
   cat out/simulator.udid
 }
-compile_tests() {
+resolve_packages() {
   local sim; sim=$(sim_id)
   if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
     xcodebuild "${common[@]}" -destination "platform=iOS Simulator,id=$sim" -resolvePackageDependencies | tee out/packages.log
     python3 Tools/approve_swiftterm_plugin.py "$PWD/out/dd/SourcePackages/checkouts"
   fi
+}
+compile_tests() {
+  local sim; sim=$(sim_id)
   xcodebuild "${common[@]}" -destination "platform=iOS Simulator,id=$sim" -parallel-testing-enabled NO build-for-testing | tee out/compile.log
 }
 run_tests() {
@@ -109,10 +112,11 @@ PY_VERIFY_APP
 }
 case "$stage" in
   prepare) prepare ;;
+  resolve) resolve_packages ;;
   compile) compile_tests ;;
   test) run_tests ;;
   evidence) export_evidence ;;
   device) package_device ;;
-  all) prepare; compile_tests; run_tests; export_evidence; package_device ;;
-  *) echo "Usage: $0 [prepare|compile|test|evidence|device|all]" >&2; exit 64 ;;
+  all) prepare; resolve_packages; compile_tests; run_tests; export_evidence; package_device ;;
+  *) echo "Usage: $0 [prepare|resolve|compile|test|evidence|device|all]" >&2; exit 64 ;;
 esac

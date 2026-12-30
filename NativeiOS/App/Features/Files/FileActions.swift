@@ -48,40 +48,70 @@ struct FileActionScreen: View {
     private var management:Bool {[.shares,.favorites,.recycle,.downloads].contains(kind)}
     private var mutates:Bool {![.path,.downloads,.favorites,.shares,.recycle,.details].contains(kind)}
     var body:some View {
-        Group {
-            if management {FileCollections(store:store,kind:kind)}
-            else if kind == .edit {editor}
-            else {Form {
-                if !files.isEmpty {Section("所选项目"){ForEach(files.prefix(5)) {f in Label(f.path,systemImage:f.symbol).font(.footnote).textSelection(.enabled)};if files.count>5 { Text("共 \(files.count) 项") }}}
-                inputs
-                if let share,!sharingEdit {Section("可访问此文件的链接") {
-                    Text(share.absoluteString).font(.footnote).textSelection(.enabled)
-                    if !expiryDescription.isEmpty {LabeledContent("有效期",value:expiryDescription)}
-                    if protectedShare {Label("需要提取密码",systemImage:"lock")}
-                    Button("复制链接及密码"){var text=share.absoluteString;if protectedShare && knownSecret && !secret.isEmpty{text += "\n提取密码："+secret};UIPasteboard.general.setItems([["public.utf8-plain-text":text]],options:[.localOnly:true,.expirationDate:Date().addingTimeInterval(300)])}
-                    ShareLink(item:share){Label("发送分享链接",systemImage:"square.and.arrow.up")}
-                    if !sharingEdit {Button("修改分享设置"){sharingEdit=true};Button("撤销分享",role:.destructive){revokeShare=true}}
-                }}
-                if kind == .details {Section {ForEach(metadata.keys.sorted(),id:\.self){ key in LabeledContent(key,value:metadata[key] ?? "").textSelection(.enabled)};Button("计算占用空间"){Task {await calculateSize()}}}}
-                if busy {ProgressView()}
-            }}
+        screenContent
+            .navigationTitle(kind.title).navigationBarTitleDisplayMode(.inline)
+            .toolbar{actionToolbar}
+            .interactiveDismissDisabled(busy || (kind == .edit && content != original))
+            .task{await initial()}
+            .sheet(isPresented:$browse){NavigationStack{NativeDirectoryPicker(desk:store.desk,initial:destination){destination=$0;browse=false}}}
+            .confirmationDialog("撤销此分享？链接将失效。",isPresented:$revokeShare,titleVisibility:.visible){Button("撤销",role:.destructive){Task{await revoke()}};Button("取消",role:.cancel){}}
+            .alert("操作未完成",isPresented:Binding(get:{failure != nil},set:{if !$0{failure=nil}})){Button("好"){}}message:{Text(failure ?? "")}
+            .confirmationDialog("放弃未保存的修改？",isPresented:$discard,titleVisibility:.visible){Button("放弃",role:.destructive){dismiss()};Button("继续编辑",role:.cancel){}}
+            .confirmationDialog("确认\(kind.title)？",isPresented:$confirm,titleVisibility:.visible){Button("确认"){Task{await submit()}};Button("取消",role:.cancel){}}message:{Text(confirmationMessage)}
+    }
+    @ViewBuilder private var screenContent:some View {
+        if management{FileCollections(store:store,kind:kind)}
+        else if kind == .edit{editor}
+        else{actionForm}
+    }
+    private var actionForm:some View {
+        Form{
+            if !files.isEmpty{selectedItems}
+            inputs
+            if let share,!sharingEdit{shareSection(share)}
+            if kind == .details{metadataSection}
+            if busy{ProgressView()}
         }
-        .navigationTitle(kind.title).navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement:.cancellationAction){Button("关闭"){ if kind == .edit && original != content {discard=true} else {dismiss()} }}
-            if !management && kind != .details && (kind != .share || sharingEdit) {ToolbarItem(placement:.confirmationAction){
-                Button(kind == .path ? "前往" : kind == .edit ? "保存":kind == .share ? "保存分享":"确定"){
-                    if [.permissions,.edit,.move,.extract,.share,.remote].contains(kind) || kind == .copy && collisionPolicy=="overwrite"{confirm=true}else{Task{await submit()}}
-                }.disabled(busy || !ready || (kind == .edit && content == original))
-            }}
+    }
+    private var selectedItems:some View {
+        Section("所选项目"){
+            ForEach(Array(files.prefix(5))){f in Label(f.path,systemImage:f.symbol).font(.footnote).textSelection(.enabled)}
+            if files.count>5{Text("共 \(files.count) 项")}
         }
-        .interactiveDismissDisabled(busy || (kind == .edit && content != original))
-        .task {await initial()}
-        .sheet(isPresented:$browse){NavigationStack{NativeDirectoryPicker(desk:store.desk,initial:destination){destination=$0;browse=false}}}
-        .confirmationDialog("撤销此分享？链接将失效。",isPresented:$revokeShare,titleVisibility:.visible){Button("撤销",role:.destructive){Task{await revoke()}};Button("取消",role:.cancel){}}
-        .alert("操作未完成",isPresented:Binding(get:{failure != nil},set:{if !$0 {failure=nil}})){Button("好"){}} message:{Text(failure ?? "")}
-        .confirmationDialog("放弃未保存的修改？",isPresented:$discard,titleVisibility:.visible){Button("放弃",role:.destructive){dismiss()};Button("继续编辑",role:.cancel){}}
-        .confirmationDialog("确认\(kind.title)？",isPresented:$confirm,titleVisibility:.visible){Button("确认"){Task{await submit()}};Button("取消",role:.cancel){}} message:{Text(confirmationMessage)}
+    }
+    private func shareSection(_ url:URL)->some View {
+        Section("可访问此文件的链接"){
+            Text(url.absoluteString).font(.footnote).textSelection(.enabled)
+            if !expiryDescription.isEmpty{LabeledContent("有效期",value:expiryDescription)}
+            if protectedShare{Label("需要提取密码",systemImage:"lock")}
+            Button("复制链接及密码"){copyShare(url)}
+            ShareLink(item:url){Label("发送分享链接",systemImage:"square.and.arrow.up")}
+            Button("修改分享设置"){sharingEdit=true}
+            Button("撤销分享",role:.destructive){revokeShare=true}
+        }
+    }
+    private func copyShare(_ url:URL){
+        var text=url.absoluteString
+        if protectedShare && knownSecret && !secret.isEmpty{text += "\n提取密码："+secret}
+        UIPasteboard.general.setItems([["public.utf8-plain-text":text]],options:[.localOnly:true,.expirationDate:Date().addingTimeInterval(300)])
+    }
+    private var metadataSection:some View {
+        Section{
+            ForEach(metadata.keys.sorted(),id:\.self){key in LabeledContent(key,value:metadata[key] ?? "").textSelection(.enabled)}
+            Button("计算占用空间"){Task{await calculateSize()}}
+        }
+    }
+    @ToolbarContentBuilder private var actionToolbar:some ToolbarContent {
+        ToolbarItem(placement:.cancellationAction){Button("关闭"){if kind == .edit && original != content{discard=true}else{dismiss()}}}
+        if !management && kind != .details && (kind != .share || sharingEdit){
+            ToolbarItem(placement:.confirmationAction){
+                Button(actionTitle){if [.permissions,.edit,.move,.extract,.share,.remote].contains(kind) || kind == .copy && collisionPolicy=="overwrite"{confirm=true}else{Task{await submit()}}}
+                    .disabled(busy || !ready || (kind == .edit && content == original))
+            }
+        }
+    }
+    private var actionTitle:String {
+        switch kind {case .path:return "前往";case .edit:return "保存";case .share:return "保存分享";default:return "确定"}
     }
     private var confirmationMessage:String {
         if kind == .share {return "拥有此链接及提取密码（如果已设置）的人将可访问所选文件。"}
@@ -113,39 +143,90 @@ struct FileActionScreen: View {
     }
     @ViewBuilder private var inputs:some View {
         switch kind {
-        case .create:Section {
-            Picker("类型",selection:$createType){Text("文件").tag("file");Text("文件夹").tag("dir");Text("符号链接").tag("soft");Text("硬链接").tag("hard")}
-            field("名称",$name);if ["soft","hard"].contains(createType){field("链接指向的绝对路径",$linkTarget)}
-            field("八进制权限",$mode);permissionBits
-        }.onChange(of:createType) {_,v in mode = v == "dir" ? "755":"644"}
-        case .bundle:Section { Text("将在服务器 /tmp 下创建唯一的临时 ZIP，下载后仅清理本次临时文件，不更改原文件。可在“下载与传输”再次打开本机副本。").font(.subheadline).foregroundStyle(.secondary) }
-        case .rename:Section {field("新名称",$name)}
-        case .copy,.move:Section {field("目标目录（绝对路径）",$destination);Button("浏览服务器目录",systemImage:"folder"){browse=true};Picker("同名冲突处理",selection:$collisionPolicy){Text("停止，不覆盖").tag("stop");Text("跳过同名项目").tag("skip");if files.count==1 {Text("自动另取名称").tag("rename")};Text("覆盖（需确认）").tag("overwrite")}}
-        case .archive,.extract:Section {Picker("格式",selection:$format){ForEach(formats,id:\.self){Text($0).tag($0)}};if kind == .archive {field("压缩包名称（不含后缀）",$name)};field("目标目录",$destination);Button("浏览服务器目录",systemImage:"folder"){browse=true};SecureField("密码（选填）",text:$secret)}
-        case .permissions:Section {
-            field("八进制权限，例如 644",$mode);permissionBits
-            if users.isEmpty {field("所有者",$owner)}else {Picker("所有者",selection:$owner){ForEach(Array(Set(users + [owner])).sorted(),id:\.self){Text($0).tag($0)}}}
-            if groups.isEmpty {field("用户组",$group)}else {Picker("用户组",selection:$group){ForEach(Array(Set(groups + [group])).sorted(),id:\.self){Text($0).tag($0)}}}
-            Toggle("包括子目录和文件",isOn:$recursive)
-        }
-        case .share: if sharingEdit {Section {Picker("有效期",selection:$expires){Text("1 小时").tag(60);Text("6 小时").tag(360);Text("1 天").tag(1440);Text("3 天").tag(4320);Text("7 天").tag(10080);Text("永久").tag(0)};SecureField("提取密码（选填）",text:$secret);if protectedShare && !knownSecret {Toggle("移除旧密码",isOn:$removeUnknownPassword);Text("服务器未返回原密码，更新分享时请填写新密码或明确选择移除。").font(.caption).foregroundStyle(.secondary)}}}
-        case .remote:Section {field("HTTP 或 HTTPS 下载地址",$url).keyboardType(.URL).onChange(of:url){_,v in if name.isEmpty,let link=URL(string:v),!link.lastPathComponent.isEmpty {name=link.lastPathComponent}};field("保存到服务器目录",$destination);Button("浏览服务器目录",systemImage:"folder"){browse=true};field("文件名",$name);NavigationLink("查看进行中的远程下载"){FileCollections(store:store,kind:.downloads).navigationTitle("下载与传输")}}
-        case .path:Section {field("目录路径",$destination);Button("根目录"){destination="/"};Button("站点根目录"){Task{await websiteRoot()}}}
+        case .create:createInputs
+        case .bundle:Section{Text("将在服务器 /tmp 下创建唯一的临时 ZIP，下载后仅清理本次临时文件，不更改原文件。可在“下载与传输”再次打开本机副本。").font(.subheadline).foregroundStyle(.secondary)}
+        case .rename:Section{field("新名称",$name)}
+        case .copy,.move:destinationInputs
+        case .archive,.extract:archiveInputs
+        case .permissions:permissionInputs
+        case .share:if sharingEdit{shareInputs}
+        case .remote:remoteInputs
+        case .path:Section{field("目录路径",$destination);Button("根目录"){destination="/"};Button("站点根目录"){Task{await websiteRoot()}}}
         default:EmptyView()
         }
     }
-    @ViewBuilder private var permissionBits:some View {
-        ForEach(0..<3){groupIndex in
-            HStack {
-                Text(["所有者","用户组","其他用户"][groupIndex]).font(.subheadline)
-                Spacer()
-                ForEach(0..<3){flag in
-                    let mask=1 << (8-groupIndex*3-flag)
-                    Toggle(["读","写","执行"][flag],isOn:Binding(get:{((Int(mode,radix:8) ?? 0)&mask) != 0},set:{enabled in let old=Int(mode,radix:8) ?? 0,n=enabled ? old|mask : old & ~mask;mode=String(format:"%03o",n)})).toggleStyle(.button)
-                        .accessibilityLabel(["所有者","用户组","其他用户"][groupIndex]+["读取","写入","执行"][flag])
-                }
+    private var createInputs:some View {
+        Section{
+            Picker("类型",selection:$createType){Text("文件").tag("file");Text("文件夹").tag("dir");Text("符号链接").tag("soft");Text("硬链接").tag("hard")}
+            field("名称",$name)
+            if ["soft","hard"].contains(createType){field("链接指向的绝对路径",$linkTarget)}
+            field("八进制权限",$mode)
+            permissionBits
+        }.onChange(of:createType){_,v in mode=v == "dir" ? "755":"644"}
+    }
+    private var destinationInputs:some View {
+        Section{
+            field("目标目录（绝对路径）",$destination)
+            browseButton
+            Picker("同名冲突处理",selection:$collisionPolicy){
+                Text("停止，不覆盖").tag("stop");Text("跳过同名项目").tag("skip")
+                if files.count==1{Text("自动另取名称").tag("rename")}
+                Text("覆盖（需确认）").tag("overwrite")
             }
         }
+    }
+    private var archiveInputs:some View {
+        Section{
+            Picker("格式",selection:$format){ForEach(formats,id:\.self){Text($0).tag($0)}}
+            if kind == .archive{field("压缩包名称（不含后缀）",$name)}
+            field("目标目录",$destination)
+            browseButton
+            SecureField("密码（选填）",text:$secret)
+        }
+    }
+    private var browseButton:some View{Button("浏览服务器目录",systemImage:"folder"){browse=true}}
+    private var permissionInputs:some View {
+        Section{
+            field("八进制权限，例如 644",$mode);permissionBits
+            if users.isEmpty{field("所有者",$owner)}else{Picker("所有者",selection:$owner){ForEach(Array(Set(users+[owner])).sorted(),id:\.self){Text($0).tag($0)}}}
+            if groups.isEmpty{field("用户组",$group)}else{Picker("用户组",selection:$group){ForEach(Array(Set(groups+[group])).sorted(),id:\.self){Text($0).tag($0)}}}
+            Toggle("包括子目录和文件",isOn:$recursive)
+        }
+    }
+    private var shareInputs:some View {
+        Section{
+            Picker("有效期",selection:$expires){Text("1 小时").tag(60);Text("6 小时").tag(360);Text("1 天").tag(1440);Text("3 天").tag(4320);Text("7 天").tag(10080);Text("永久").tag(0)}
+            SecureField("提取密码（选填）",text:$secret)
+            if protectedShare && !knownSecret {Toggle("移除旧密码",isOn:$removeUnknownPassword);Text("服务器未返回原密码，更新分享时请填写新密码或明确选择移除。").font(.caption).foregroundStyle(.secondary)}
+        }
+    }
+    private var remoteInputs:some View {
+        Section{
+            field("HTTP 或 HTTPS 下载地址",$url).keyboardType(.URL).onChange(of:url){_,v in if name.isEmpty,let link=URL(string:v),!link.lastPathComponent.isEmpty{name=link.lastPathComponent}}
+            field("保存到服务器目录",$destination)
+            browseButton
+            field("文件名",$name)
+            NavigationLink("查看进行中的远程下载"){FileCollections(store:store,kind:.downloads).navigationTitle("下载与传输")}
+        }
+    }
+    private var permissionBits:some View {
+        ForEach(0..<3){groupIndex in
+            HStack{
+                Text(["所有者","用户组","其他用户"][groupIndex]).font(.subheadline)
+                Spacer()
+                ForEach(0..<3){flag in permissionToggle(groupIndex,flag)}
+            }
+        }
+    }
+    private func permissionToggle(_ groupIndex:Int,_ flag:Int)->some View {
+        let mask=1 << (8-groupIndex*3-flag)
+        let binding=Binding<Bool>(get:{((Int(mode,radix:8) ?? 0)&mask) != 0},set:{enabled in
+            let old=Int(mode,radix:8) ?? 0
+            let next=enabled ? old|mask : old & ~mask
+            mode=String(format:"%03o",next)
+        })
+        return Toggle(["读","写","执行"][flag],isOn:binding).toggleStyle(.button)
+            .accessibilityLabel(["所有者","用户组","其他用户"][groupIndex]+["读取","写入","执行"][flag])
     }
     private func field(_ title:String,_ value:Binding<String>)->some View {TextField(title,text:value).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityLabel(title)}
     private func initial() async {

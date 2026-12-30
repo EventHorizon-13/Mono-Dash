@@ -83,15 +83,55 @@ struct WebsiteGroups:View{
 }
 struct WebsiteDetail:View{
     let api:PanelAPI,id:Int
-    var body:some View{SvcFetch(load:{try await api.request("GET",WebWire.base+"/\(id)")}){v in let r=v as? SvcData ?? [:]
-        List{
-            Section{SvcFacts(r,[("primaryDomain","主域名"),("alias","标识"),("status","状态"),("type","类型"),("protocol","协议"),("remark","备注"),("siteDir","运行目录")]);NavigationLink("基本属性"){WebsiteProperties(api:api,id:id,r:r)}}
-            if let path=r["sitePath"] as? String,path.hasPrefix("/"){NavigationLink("打开网站目录"){FilesHome(api:api,initialPath:path)}}
-            Section("访问"){NavigationLink("域名与端口"){SiteDomains(api:api,id:id)}.accessibilityIdentifier("website.domains");NavigationLink("HTTPS"){SiteHTTPS(api:api,id:id)};NavigationLink("目录与权限"){SiteDirectory(api:api,id:id,current:SvcValues.text(r["siteDir"]))};NavigationLink("默认文档"){SiteIndex(api:api,id:id)};NavigationLink("反向代理"){SiteRules(api:api,id:id,proxy:true)};NavigationLink("重定向"){SiteRules(api:api,id:id,proxy:false)};NavigationLink("伪静态"){SiteRewrite(api:api,id:id)}}
-            Section("安全与配置"){NavigationLink("访问控制"){SiteAuth(api:api,id:id)};NavigationLink("跨域访问"){SiteOptions(api:api,id:id,kind:"cors")};NavigationLink("真实 IP"){SiteOptions(api:api,id:id,kind:"realip")};NavigationLink("防盗链"){SiteOptions(api:api,id:id,kind:"leech")};NavigationLink("流量限制"){SiteLimits(api:api,id:id)};NavigationLink("OpenResty 配置文件"){SiteConfig(api:api,id:id)};NavigationLink("关联资源"){WebsiteResources(api:api,id:id,siteType:SvcValues.text(r["type"]))}}
-            Section("日志"){ForEach(["access.log","error.log"],id:\.self){n in NavigationLink(n){SiteLogs(api:api,id:id,file:n)}}}
-        }.navigationTitle(SvcValues.first(r,["primaryDomain","alias"]))
-    }}
+    var body:some View{
+        SvcFetch(load:{try await api.request("GET",WebWire.base+"/\(id)")}){v in
+            let r=v as? SvcData ?? [:]
+            List{
+                details(r)
+                if let path=r["sitePath"] as? String,path.hasPrefix("/"){
+                    NavigationLink("打开网站目录"){FilesHome(api:api,initialPath:path)}
+                }
+                access(r)
+                security(r)
+                logs
+            }.navigationTitle(SvcValues.first(r,["primaryDomain","alias"]))
+        }
+    }
+    private func details(_ r:SvcData)->some View{
+        Section{
+            SvcFacts(r,[("primaryDomain","主域名"),("alias","标识"),("status","状态"),("type","类型"),("protocol","协议"),("remark","备注"),("siteDir","运行目录")])
+            NavigationLink("基本属性"){WebsiteProperties(api:api,id:id,r:r)}
+        }
+    }
+    private func access(_ r:SvcData)->some View {
+        Section("访问"){
+            NavigationLink("域名与端口"){SiteDomains(api:api,id:id)}.accessibilityIdentifier("website.domains")
+            NavigationLink("HTTPS"){SiteHTTPS(api:api,id:id)}
+            NavigationLink("目录与权限"){SiteDirectory(api:api,id:id,current:SvcValues.text(r["siteDir"]))}
+            NavigationLink("默认文档"){SiteIndex(api:api,id:id)}
+            NavigationLink("反向代理"){SiteRules(api:api,id:id,proxy:true)}
+            NavigationLink("重定向"){SiteRules(api:api,id:id,proxy:false)}
+            NavigationLink("伪静态"){SiteRewrite(api:api,id:id)}
+        }
+    }
+    private func security(_ r:SvcData)->some View{
+        Section("安全与配置"){
+            NavigationLink("访问控制"){SiteAuth(api:api,id:id)}
+            NavigationLink("跨域访问"){SiteOptions(api:api,id:id,kind:"cors")}
+            NavigationLink("真实 IP"){SiteOptions(api:api,id:id,kind:"realip")}
+            NavigationLink("防盗链"){SiteOptions(api:api,id:id,kind:"leech")}
+            NavigationLink("流量限制"){SiteLimits(api:api,id:id)}
+            NavigationLink("OpenResty 配置文件"){SiteConfig(api:api,id:id)}
+            NavigationLink("关联资源"){WebsiteResources(api:api,id:id,siteType:SvcValues.text(r["type"]))}
+        }
+    }
+    private var logs:some View{
+        Section("日志"){
+            ForEach(["access.log","error.log"],id:\.self){name in
+                NavigationLink(name){SiteLogs(api:api,id:id,file:name)}
+            }
+        }
+    }
 }
 struct WebsiteProperties:View{
     let api:PanelAPI,id:Int,r:SvcData

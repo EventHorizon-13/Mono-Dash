@@ -38,14 +38,16 @@ jobs:
         with:
           path: NativeiOS/out/dd/SourcePackages/repositories
           key: public-spm-mac-v1-${{ hashFiles('NativeiOS/project.yml', 'NativeiOS/Extensions.yml') }}
-      - name: Compile SwiftUI app, widget and XCTest bundles with iOS 26 SDK
-        run: bash NativeiOS/Tools/ci.sh compile
+      - name: Resolve exact public package versions and validate the reviewed build tool
+        run: bash NativeiOS/Tools/ci.sh resolve
       - name: Cache resolved public SwiftPM git objects
         if: ${{ !cancelled() && steps.package-cache.outputs.cache-hit != 'true' && hashFiles('NativeiOS/out/dd/SourcePackages/repositories/**/objects/pack/*.pack') != '' }}
         uses: actions/cache/save@v4
         with:
           path: NativeiOS/out/dd/SourcePackages/repositories
           key: ${{ steps.package-cache.outputs.cache-primary-key }}
+      - name: Compile SwiftUI app, widget and XCTest bundles with iOS 26 SDK
+        run: bash NativeiOS/Tools/ci.sh compile
       - name: Run native iPhone UI and unit tests against isolated loopback panel
         run: bash NativeiOS/Tools/ci.sh test
       - name: Extract actual simulator screenshots from XCResult

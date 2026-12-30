@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import XCTest
-final class WorkspaceTests:XCTestCase {
+@MainActor final class WorkspaceTests:XCTestCase {
     func testConnectThroughRealNativeFormNavigateAndReopen() throws {
         let app=XCUIApplication()
         app.launchArguments += ["-AppleLanguages","(zh-Hans)","-AppleLocale","zh_CN","-mono.refresh.seconds","300"]
@@ -53,7 +53,7 @@ final class WorkspaceTests:XCTestCase {
 }
 
 
-extension XCUIApplication {
+@MainActor extension XCUIApplication {
     /// SwiftUI buttons combine their icon and title for VoiceOver: identify the
     /// actionable row rather than relying on a descendant static-text node.
     func profileRow(named title:String) -> XCUIElement {

@@ -4,7 +4,7 @@ import XCTest
 /// Exercises the normal user-facing connection form and signed network stack,
 /// including a reversible server mutation. The server only runs on loopback.
 final class ServicesUITests:XCTestCase {
-    func testWebsiteDomainLifecycleThroughNativeUI() throws {
+    @MainActor func testWebsiteDomainLifecycleThroughNativeUI() throws {
         continueAfterFailure=false
         let app=XCUIApplication()
         app.launchArguments += ["-AppleLanguages","(zh-Hans)","-AppleLocale","zh_CN","-mono.refresh.seconds","300"]
@@ -31,8 +31,7 @@ final class ServicesUITests:XCTestCase {
                 XCTAssertTrue(app.profileRow(named:"Mono CI").waitForExistence(timeout:12))
             } else {
                 openProfileMenu(app,row:row,action:"删除")
-                let confirm=app.buttons.matching(identifier:"删除").lastMatch
-                XCTAssertTrue(confirm.waitForExistence(timeout:5));confirm.tap()
+                tapConfirmation(app,"删除")
                 XCTAssertTrue(app.buttons["servers.add"].waitForExistence(timeout:8))
                 XCTAssertFalse(row.exists,"This test must leave the free profile slot available")
             }
@@ -76,8 +75,7 @@ final class ServicesUITests:XCTestCase {
         entry.tap()
         let remove=app.buttons["删除域名"].firstMatch
         XCTAssertTrue(remove.waitForExistence(timeout:5));remove.tap()
-        let deleteConfirm=app.buttons.matching(identifier:"删除域名").lastMatch
-        XCTAssertTrue(deleteConfirm.waitForExistence(timeout:5));deleteConfirm.tap()
+        tapConfirmation(app,"删除域名")
         let result=app.alerts["操作结果"].firstMatch
         XCTAssertTrue(result.waitForExistence(timeout:10),"Fixture must accept the returned domain ID")
         XCTAssertTrue(result.staticTexts["操作已提交"].exists,"The deletion must succeed on the server")
@@ -88,17 +86,28 @@ final class ServicesUITests:XCTestCase {
         XCTAssertFalse(app.staticTexts[temporaryDomain].exists,"Removal must persist on the fixture")
         capture(app,"native-website-domain-restored")
     }
-    private func element(_ app:XCUIApplication,_ id:String)->XCUIElement{
+    @MainActor private func tapConfirmation(_ app:XCUIApplication,_ title:String){
+        let sheet=app.sheets.buttons.matching(identifier:title).firstMatch
+        if sheet.waitForExistence(timeout:3),sheet.isHittable{sheet.tap();return}
+        let alert=app.alerts.buttons.matching(identifier:title).firstMatch
+        if alert.waitForExistence(timeout:2),alert.isHittable{alert.tap();return}
+        // iPad popovers may not be represented by a .sheet. Prefer the
+        // visible modal button over the obscured initiating list row.
+        let candidates=app.buttons.matching(identifier:title).allElementsBoundByIndex
+        if let visible=candidates.reversed().first(where:{$0.exists && $0.isHittable}){visible.tap();return}
+        XCTFail("No visible confirmation button: \(title)")
+    }
+    @MainActor private func element(_ app:XCUIApplication,_ id:String)->XCUIElement{
         app.descendants(matching:.any)[id].firstMatch
     }
-    private func reveal(_ app:XCUIApplication,_ element:XCUIElement){
+    @MainActor private func reveal(_ app:XCUIApplication,_ element:XCUIElement){
         for _ in 0..<5 {if element.exists && element.isHittable{return};app.swipeUp()}
         XCTAssertTrue(element.exists && element.isHittable,"Element is not visible: \(element)")
     }
-    private func capture(_ app:XCUIApplication,_ name:String){
+    @MainActor private func capture(_ app:XCUIApplication,_ name:String){
         let shot=XCTAttachment(screenshot:app.screenshot());shot.name=name;shot.lifetime = .keepAlways;add(shot)
     }
-    private func openProfileMenu(_ app:XCUIApplication,row:XCUIElement,action:String){
+    @MainActor private func openProfileMenu(_ app:XCUIApplication,row:XCUIElement,action:String){
         row.swipeLeft()
         let button=app.buttons[action].firstMatch
         if !button.waitForExistence(timeout:2){
@@ -106,19 +115,19 @@ final class ServicesUITests:XCTestCase {
         }
         XCTAssertTrue(button.waitForExistence(timeout:5));button.tap()
     }
-    private func replaceProfileName(_ app:XCUIApplication,with title:String){
+    @MainActor private func replaceProfileName(_ app:XCUIApplication,with title:String){
         let name=app.textFields["edit.name"]
         XCTAssertTrue(name.waitForExistence(timeout:6))
         let old=name.value as? String ?? "";name.tap()
         name.typeText(String(repeating:XCUIKeyboardKey.delete.rawValue,count:old.count)+title)
         XCTAssertEqual(name.value as? String,title)
     }
-    private func reopen(_ app:XCUIApplication,profile:String){
+    @MainActor private func reopen(_ app:XCUIApplication,profile:String){
         app.terminate();app.launch()
         let row=app.profileRow(named:profile)
         XCTAssertTrue(row.waitForExistence(timeout:10));row.tap()
     }
-    private func openDomains(_ app:XCUIApplication){
+    @MainActor private func openDomains(_ app:XCUIApplication){
         XCTAssertTrue(app.buttons["workspace.exit"].waitForExistence(timeout:8))
         let websites=app.tabBars.buttons["网站"]
         XCTAssertTrue(websites.waitForExistence(timeout:6));websites.tap()

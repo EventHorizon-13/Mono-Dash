@@ -155,84 +155,143 @@ struct FilesHome: View {
     init(api:PanelAPI,initialPath:String?=nil) { _state=StateObject(wrappedValue:FilesState(api,initialPath:initialPath)) }
     private var chosen:[PanelFile] {state.rows.filter { state.selection.contains($0.id) }}
     var body: some View {
+        browser
+            .navigationTitle("文件").searchable(text:$search,prompt:"搜索当前目录")
+            .onChange(of:state.spec.path){_,_ in search=""}
+            .task(id:search){try? await Task.sleep(for:.milliseconds(300));if !Task.isCancelled {state.spec.query=search}}
+            .task(id:state.spec){await state.load()}
+            .refreshable{await state.load()}
+            .toolbar{browserToolbar}
+            .sheet(item:$state.sheet){kind in NavigationStack{FileActionScreen(store:state,kind:kind,files:state.target)}}
+            .sheet(item:$state.preview){file in previewScreen(file)}
+            .fileImporter(isPresented:$importing,allowedContentTypes:[.item],allowsMultipleSelection:true,onCompletion:importFiles)
+            .photosPicker(isPresented:$pickingPhotos,selection:$photos,maxSelectionCount:30,matching:.images,preferredItemEncoding:.current)
+            .onChange(of:photos){_,picked in stagePhotos(picked)}
+            .sheet(item:$uploadDraft){draft in FileUploadConfirm(draft:draft){overwrite in state.upload(draft.urls,to:draft.destination,overwrite:overwrite,cleanupRoot:draft.cleanupRoot)}}
+            .navigationDestination(isPresented:$showingTerminal){TerminalHome(api:state.desk.api,target:.hostDirectory(path:state.spec.path))}
+            .alert("删除文件？",isPresented:Binding(get:{state.deletePrompt != nil},set:{if !$0{state.deletePrompt=nil}})){
+                deleteButtons
+            }message:{Text((state.deletePrompt ?? "")+(state.recycleEnabled ? " 选择永久删除将无法恢复。":""))}
+            .alert("文件操作失败",isPresented:Binding(get:{state.error != nil},set:{if !$0{state.error=nil}})){Button("好"){state.error=nil}}message:{Text(state.error ?? "")}
+    }
+    private var browser:some View {
         List {
-            Section {
-                Button {state.show(.path)} label:{Label(state.spec.path,systemImage:"folder").font(.subheadline.monospaced()).lineLimit(2)}
-                if state.spec.path != "/" {Button {try? state.openPath(FilePaths.parent(state.spec.path))} label:{Label("上一级",systemImage:"arrow.up")}}
-            }
-            if let name=state.transferName {
-                Section("传输中") {VStack(alignment:.leading) { Text(name); if let active=state.transfers.active,active.total>0 {ProgressView(value:state.transferProgress)}else{ProgressView()} }; Button("取消传输",role:.cancel) {state.cancelTransfer()} }
-            }
-            Section {
-                if state.loading && state.rows.isEmpty {ProgressView("正在读取目录…")}
-                if !state.loading && state.rows.isEmpty {ContentUnavailableView("没有文件",systemImage:"folder",description:Text("当前目录为空，或没有符合条件的文件。"))}
-                if state.grid {
-                    LazyVGrid(columns:[GridItem(.adaptive(minimum:94),spacing:10)],spacing:16) {
-                        ForEach(state.rows){f in
-                            Button {state.open(f)} label:{
-                                VStack(spacing:6){Image(systemName:f.symbol).font(.system(size:34)).foregroundStyle(f.directory ? Color.accentColor : .secondary);Text(f.name).font(.caption).foregroundStyle(.primary).lineLimit(2).multilineTextAlignment(.center);if f.favorite>0 {Image(systemName:"star.fill").font(.caption2).foregroundStyle(.secondary)}}
-                                    .frame(maxWidth:.infinity).frame(minHeight:80).contentShape(Rectangle())
-                                    .overlay(alignment:.topTrailing){if state.editMode {Image(systemName:state.selection.contains(f.id) ? "checkmark.circle.fill":"circle").foregroundStyle(.tint)}}
-                            }.buttonStyle(.plain).contextMenu{fileMenu(f)}
-                        }
-                    }.listRowInsets(EdgeInsets(top:12,leading:12,bottom:12,trailing:12))
-                }else {
-                    ForEach(state.rows) {f in
-                        Button {state.open(f)} label:{
-                            HStack(spacing:12) {
-                                if state.editMode { Image(systemName:state.selection.contains(f.id) ? "checkmark.circle.fill":"circle").foregroundStyle(.tint) }
-                                Image(systemName:f.symbol).foregroundStyle(f.directory ? Color.accentColor : .secondary).frame(width:24)
-                                VStack(alignment:.leading,spacing:3) {Text(f.name).foregroundStyle(.primary).lineLimit(2); Text([f.directory ? "" : f.sizeLabel, f.modified].filter{ !$0.isEmpty }.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary)}
-                                Spacer(); if f.favorite > 0 { Image(systemName:"star.fill").font(.caption).foregroundStyle(.secondary) }; if f.directory {Image(systemName:"chevron.right").font(.caption).foregroundStyle(.tertiary)}
-                            }
-                        }.contextMenu { fileMenu(f) }
-                    }
-                }
-                if state.rows.count < state.total {Button("载入更多（\(state.rows.count)/\(state.total)）") {Task {await state.load(next:true)}}.disabled(state.loading)}
+            pathSection
+            transferSection
+            directorySection
+        }
+    }
+    private var pathSection:some View {
+        Section {
+            Button {state.show(.path)}label:{Label(state.spec.path,systemImage:"folder").font(.subheadline.monospaced()).lineLimit(2)}
+            if state.spec.path != "/" {
+                Button {try? state.openPath(FilePaths.parent(state.spec.path))} label:{Label("上一级",systemImage:"arrow.up")}
             }
         }
-        .navigationTitle("文件").searchable(text:$search,prompt:"搜索当前目录")
-        .onChange(of:state.spec.path){_,_ in search=""}
-        .task(id:search) {try? await Task.sleep(for:.milliseconds(300)); if !Task.isCancelled {state.spec.query=search}}
-        .task(id:state.spec) {await state.load()}.refreshable {await state.load()}
-        .toolbar {
-            ToolbarItem(placement:.topBarTrailing){Menu {
-                Button("上传文件",systemImage:"square.and.arrow.up"){importing=true}
-                Button("从相册上传",systemImage:"photo.on.rectangle"){pickingPhotos=true}
-                Button("新建",systemImage:"plus"){state.show(.create)}
-                Button("远程下载",systemImage:"arrow.down.to.line"){state.show(.remote)}
-                Divider()
-                Button("收藏",systemImage:"star"){state.show(.favorites)}
-                Button("已分享",systemImage:"person.2"){state.show(.shares)}
-                Button("回收站",systemImage:"trash"){state.show(.recycle)}
-                Button("下载与传输",systemImage:"arrow.down.circle"){state.show(.downloads)}
-                Button("在此处打开终端",systemImage:"terminal"){showingTerminal=true}
-                Button("刷新",systemImage:"arrow.clockwise"){Task{await state.load()}}
-                Divider()
-                Picker("排序",selection:$state.spec.sort){Text("名称").tag("name");Text("大小").tag("size");Text("修改时间").tag("modTime")}
-                Picker("显示方式",selection:$state.grid){Text("列表").tag(false);Text("图标").tag(true)}
-                Toggle("降序",isOn:$state.spec.descending); Toggle("显示隐藏文件",isOn:$state.spec.hidden);Toggle("搜索子目录",isOn:$state.spec.recursive)
-            } label:{Image(systemName:"ellipsis.circle").accessibilityLabel("文件选项")}}
-            ToolbarItem(placement:.topBarTrailing){Button(state.editMode ? "完成":"选择"){state.editMode.toggle(); state.selection=[]}}
-            if state.editMode {ToolbarItem(placement:.bottomBar){Button(state.selection.count==state.rows.count && !state.rows.isEmpty ? "取消全选":"全选已载入"){state.selection = state.selection.count==state.rows.count ? []:Set(state.rows.map(\.id))}.disabled(state.rows.isEmpty)};ToolbarItem(placement:.bottomBar){Menu("操作 (\(chosen.count))"){multiMenu(chosen)}.disabled(chosen.isEmpty)}}
+    }
+    @ViewBuilder private var transferSection:some View {
+        if let name=state.transferName {
+            Section("传输中"){
+                VStack(alignment:.leading){Text(name);if let active=state.transfers.active,active.total>0{ProgressView(value:state.transferProgress)}else{ProgressView()}}
+                Button("取消传输",role:.cancel){state.cancelTransfer()}
+            }
         }
-        .sheet(item:$state.sheet) { kind in NavigationStack { FileActionScreen(store:state,kind:kind,files:state.target) } }
-        .sheet(item:$state.preview) {file in
-            NavigationStack {PanelQuickLook(item:file.url).navigationTitle(file.url.lastPathComponent).navigationBarTitleDisplayMode(.inline).toolbar {
-                ToolbarItem(placement:.cancellationAction){Button("关闭"){state.preview=nil}};ToolbarItem(placement:.confirmationAction){ShareLink(item:file.url)}
-            }}
+    }
+    private var directorySection:some View {
+        Section {
+            if state.loading && state.rows.isEmpty {ProgressView("正在读取目录…")}
+            if !state.loading && state.rows.isEmpty {ContentUnavailableView("没有文件",systemImage:"folder",description:Text("当前目录为空，或没有符合条件的文件。"))}
+            if state.grid {
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:94),spacing:10)],spacing:16){ForEach(state.rows){f in gridTile(f)}}
+                .listRowInsets(EdgeInsets(top:12,leading:12,bottom:12,trailing:12))
+            }else {
+                ForEach(state.rows){f in listRow(f)}
+            }
+            if state.rows.count < state.total {Button("载入更多（\(state.rows.count)/\(state.total)）"){Task{await state.load(next:true)}}.disabled(state.loading)}
         }
-        .fileImporter(isPresented:$importing,allowedContentTypes:[.item],allowsMultipleSelection:true){r in
-            switch r {case .success(let files):if !files.isEmpty {uploadDraft=FileUploadDraft(urls:files,destination:state.spec.path,cleanupRoot:nil)};case .failure(let e):state.error=e.localizedDescription}
+    }
+    private func gridTile(_ f:PanelFile)->some View {
+        Button {state.open(f)}label:{
+            VStack(spacing:6){
+                Image(systemName:f.symbol).font(.system(size:34)).foregroundStyle(f.directory ? Color.accentColor : Color.secondary)
+                Text(f.name).font(.caption).foregroundStyle(.primary).lineLimit(2).multilineTextAlignment(.center)
+                if f.favorite>0{Image(systemName:"star.fill").font(.caption2).foregroundStyle(.secondary)}
+            }.frame(maxWidth:.infinity).frame(minHeight:80).contentShape(Rectangle())
+                .overlay(alignment:.topTrailing){if state.editMode {selectionIcon(f)}}
+        }.buttonStyle(.plain).contextMenu{fileMenu(f)}
+    }
+    private func selectionIcon(_ f:PanelFile)->some View {
+        Image(systemName:state.selection.contains(f.id) ? "checkmark.circle.fill":"circle").foregroundStyle(Color.accentColor)
+    }
+    private func listRow(_ f:PanelFile)->some View {
+        let summary=[f.directory ? "" : f.sizeLabel,f.modified].filter{!$0.isEmpty}.joined(separator:" · ")
+        return Button {state.open(f)}label:{
+            HStack(spacing:12){
+                if state.editMode{selectionIcon(f)}
+                Image(systemName:f.symbol).foregroundStyle(f.directory ? Color.accentColor : Color.secondary).frame(width:24)
+                VStack(alignment:.leading,spacing:3){Text(f.name).foregroundStyle(.primary).lineLimit(2);Text(summary).font(.caption).foregroundStyle(.secondary)}
+                Spacer()
+                if f.favorite>0{Image(systemName:"star.fill").font(.caption).foregroundStyle(.secondary)}
+                if f.directory{Image(systemName:"chevron.right").font(.caption).foregroundStyle(.tertiary)}
+            }
+        }.contextMenu{fileMenu(f)}
+    }
+    @ToolbarContentBuilder private var browserToolbar:some ToolbarContent {
+        ToolbarItem(placement:.topBarTrailing){optionsMenu}
+        ToolbarItem(placement:.topBarTrailing){Button(state.editMode ? "完成":"选择"){state.editMode.toggle();state.selection=[]}}
+        if state.editMode {
+            ToolbarItem(placement:.bottomBar){selectAllButton}
+            ToolbarItem(placement:.bottomBar){Menu("操作 (\(chosen.count))"){multiMenu(chosen)}.disabled(chosen.isEmpty)}
         }
-        .photosPicker(isPresented:$pickingPhotos,selection:$photos,maxSelectionCount:30,matching:.images,preferredItemEncoding:.current)
-        .onChange(of:photos){_,picked in guard !picked.isEmpty else{return};let destination=state.spec.path;photos=[];Task {do{uploadDraft=try await FilePhotoStaging.prepare(picked,destination:destination)}catch{state.error=error.localizedDescription}}}
-        .sheet(item:$uploadDraft){draft in FileUploadConfirm(draft:draft){overwrite in state.upload(draft.urls,to:draft.destination,overwrite:overwrite,cleanupRoot:draft.cleanupRoot)}}
-        .navigationDestination(isPresented:$showingTerminal){TerminalHome(api:state.desk.api,target:.hostDirectory(path:state.spec.path))}
-        .alert("删除文件？",isPresented:Binding(get:{state.deletePrompt != nil},set:{if !$0 {state.deletePrompt=nil}})) {
-            Button(state.recycleEnabled ? "移到回收站":"删除",role:.destructive){state.forceDelete=false;Task {await state.remove()}};if state.recycleEnabled {Button("永久删除",role:.destructive){state.forceDelete=true;Task{await state.remove()}}};Button("取消",role:.cancel){}
-        } message:{Text((state.deletePrompt ?? "")+(state.recycleEnabled ? " 选择永久删除将无法恢复。":""))}
-        .alert("文件操作失败",isPresented:Binding(get:{state.error != nil},set:{if !$0 {state.error=nil}})){Button("好"){state.error=nil}} message:{Text(state.error ?? "")}
+    }
+    private var selectAllButton:some View {
+        let all=state.selection.count==state.rows.count && !state.rows.isEmpty
+        return Button(all ? "取消全选":"全选已载入"){
+            state.selection=all ? []:Set(state.rows.map(\.id))
+        }.disabled(state.rows.isEmpty)
+    }
+    private var optionsMenu:some View {
+        Menu {
+            Button("上传文件",systemImage:"square.and.arrow.up"){importing=true}
+            Button("从相册上传",systemImage:"photo.on.rectangle"){pickingPhotos=true}
+            Button("新建",systemImage:"plus"){state.show(.create)}
+            Button("远程下载",systemImage:"arrow.down.to.line"){state.show(.remote)}
+            Divider()
+            Button("收藏",systemImage:"star"){state.show(.favorites)}
+            Button("已分享",systemImage:"person.2"){state.show(.shares)}
+            Button("回收站",systemImage:"trash"){state.show(.recycle)}
+            Button("下载与传输",systemImage:"arrow.down.circle"){state.show(.downloads)}
+            Button("在此处打开终端",systemImage:"terminal"){showingTerminal=true}
+            Button("刷新",systemImage:"arrow.clockwise"){Task{await state.load()}}
+            Divider()
+            Picker("排序",selection:$state.spec.sort){Text("名称").tag("name");Text("大小").tag("size");Text("修改时间").tag("modTime")}
+            Picker("显示方式",selection:$state.grid){Text("列表").tag(false);Text("图标").tag(true)}
+            Toggle("降序",isOn:$state.spec.descending)
+            Toggle("显示隐藏文件",isOn:$state.spec.hidden)
+            Toggle("搜索子目录",isOn:$state.spec.recursive)
+        }label:{Image(systemName:"ellipsis.circle").accessibilityLabel("文件选项")}
+    }
+    private func previewScreen(_ file:DownloadedPanelFile)->some View {
+        NavigationStack{
+            PanelQuickLook(item:file.url).navigationTitle(file.url.lastPathComponent).navigationBarTitleDisplayMode(.inline)
+                .toolbar{ToolbarItem(placement:.cancellationAction){Button("关闭"){state.preview=nil}};ToolbarItem(placement:.confirmationAction){ShareLink(item:file.url)}}
+        }
+    }
+    @ViewBuilder private var deleteButtons:some View {
+        Button(state.recycleEnabled ? "移到回收站":"删除",role:.destructive){state.forceDelete=false;Task{await state.remove()}}
+        if state.recycleEnabled{Button("永久删除",role:.destructive){state.forceDelete=true;Task{await state.remove()}}}
+        Button("取消",role:.cancel){}
+    }
+    private func importFiles(_ result:Result<[URL],Error>){
+        switch result{
+        case .success(let files):if !files.isEmpty{uploadDraft=FileUploadDraft(urls:files,destination:state.spec.path,cleanupRoot:nil)}
+        case .failure(let error):state.error=error.localizedDescription
+        }
+    }
+    private func stagePhotos(_ picked:[PhotosPickerItem]){
+        guard !picked.isEmpty else{return}
+        let destination=state.spec.path;photos=[]
+        Task {do {uploadDraft=try await FilePhotoStaging.prepare(picked,destination:destination)}catch{state.error=error.localizedDescription}}
     }
     @ViewBuilder private func multiMenu(_ files:[PanelFile])->some View {
         if !files.isEmpty && files.allSatisfy({!$0.directory && !$0.special}) {Button(files.count>1 ? "分别下载":"下载",systemImage:"arrow.down"){state.downloadMany(files)}}

@@ -79,6 +79,7 @@ final class PanelTTYSession:NSObject,ObservableObject,TerminalViewDelegate {
     // Never let escape sequences from an untrusted server read/write the owner's clipboard or open URLs.
     func clipboardRead(source:TerminalView)->Data?{nil}
     func clipboardCopy(source:TerminalView,content:Data){}
+    func kittyClipboardCapabilities(source:TerminalView)->KittyClipboardCapabilities{[]}
     func requestOpenLink(source:TerminalView,link:String,params:[String:String]){}
     func requestOpenLink(source:TerminalView,request:TerminalLinkRequest){}
 }
@@ -128,9 +129,13 @@ struct TerminalHome:View {
         let keys:[(String,UInt8)]=[("Enter",13),("Esc",27),("Tab",9),("Ctrl+C",3),("Ctrl+D",4),("Ctrl+L",12)]
         return ScrollView(.horizontal,showsIndicators:false){
             HStack(spacing:12){
-                Button{_ = UIApplication.shared.sendAction(Selector(("copy:")),to:tty.canvas,from:nil,for:nil)}label:{Image(systemName:"document.on.document")}.accessibilityLabel("复制选中文字")
-                Button{_ = UIApplication.shared.sendAction(Selector(("paste:")),to:tty.canvas,from:nil,for:nil)}label:{Image(systemName:"document.on.clipboard")}.accessibilityLabel("粘贴到终端")
+                Button{tty.canvas.copy(nil)}label:{Image(systemName:"document.on.document")}.accessibilityLabel("复制选中文字")
+                Button{tty.canvas.paste(nil)}label:{Image(systemName:"document.on.clipboard")}.accessibilityLabel("粘贴到终端")
                 ForEach(Array(keys.enumerated()),id:\.offset){_,entry in Button(entry.0){tty.transmit(PanelPTY.command(Data([entry.1])))}.font(.callout.monospaced())}
+                Button{tty.canvas.sendKeyLeft()}label:{Image(systemName:"arrow.left")}.accessibilityLabel("左")
+                Button{tty.canvas.sendKeyDown()}label:{Image(systemName:"arrow.down")}.accessibilityLabel("下")
+                Button{tty.canvas.sendKeyUp()}label:{Image(systemName:"arrow.up")}.accessibilityLabel("上")
+                Button{tty.canvas.sendKeyRight()}label:{Image(systemName:"arrow.right")}.accessibilityLabel("右")
             }.buttonStyle(.borderless).padding(.horizontal,14).padding(.vertical,8)
         }.background(.bar)
     }

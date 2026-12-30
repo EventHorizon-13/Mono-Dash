@@ -88,6 +88,15 @@ private struct SysCronForm:View {
     func input(_ key:String,_ label:String,_ options:[String]=[],secret:Bool=false,multiline:Bool=false)->some View{SysInput(f:.init(key,label,options,secret:secret,multiline:multiline),value:b(key))}
     var body:some View{Form{
         Section("任务"){input("name","名称");Picker("类型",selection:$type){ForEach(SysJob.types,id:\.self){Text(SysJob.titles[$0] ?? $0).tag($0)}}.disabled(original["id"] != nil)}
+        scheduleSection
+        Section("任务参数"){typeFields}
+        backupSection
+        Section("执行选项"){if !SysJob.backup.contains(type){input("retainCopies","保留份数")};input("retryTimes","重试次数");input("timeout","超时（秒）");if ["app","website","database"].contains(type){Toggle("忽略错误",isOn:$ignore)}}
+        Button(original["id"] == nil ? "创建计划":"保存修改"){
+            pending=SysConfirmation(title:original["id"] == nil ? "创建此计划任务？":"更新此计划任务？",details:"服务器会按所选周期执行 \(SysJob.titles[type] ?? type)。",destructive:false){let p=try payload();_=try await sysPath("POST",original["id"] == nil ? "cronjobs":"cronjobs/update",api,p);changed();dismiss()}
+        }.disabled(d["name",default:""].trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+    }.navigationTitle(original["id"] == nil ? "新建计划":"编辑计划").onAppear{if !seeded{seed();seeded=true}}.sysActions($pending).task(id:"\(type)-\(fetchCounter)") {await options()} }
+    @ViewBuilder private var scheduleSection:some View{
         Section("执行时间"){
             Picker("周期",selection:$schedule){ForEach(periods,id:\.self){Text($0).tag($0)}}
             if schedule=="自定义"{input("spec","Cron 表达式")}else{
@@ -100,7 +109,8 @@ private struct SysCronForm:View {
                 if schedule != "每隔 N 分钟"{Picker("分钟",selection:b("minute")){ForEach(0..<60,id:\.self){Text(String($0)).tag(String($0))}}}
             }
         }
-        Section("任务参数"){typeFields}
+    }
+    @ViewBuilder private var backupSection:some View{
         if SysJob.backup.contains(type){Section("备份账号"){
             if let accountError{SysNotice(message:accountError){fetchCounter+=1}}
             if accounts.isEmpty && accountError==nil{Text("没有可选账号").foregroundStyle(.secondary)}
@@ -109,11 +119,7 @@ private struct SysCronForm:View {
             if type != "database" {input("secret","备份密码（可选）",secret:true)}
             input("retainCopies","保留份数")
         }}
-        Section("执行选项"){if !SysJob.backup.contains(type){input("retainCopies","保留份数")};input("retryTimes","重试次数");input("timeout","超时（秒）");if ["app","website","database"].contains(type){Toggle("忽略错误",isOn:$ignore)}}
-        Button(original["id"] == nil ? "创建计划":"保存修改"){
-            pending=SysConfirmation(title:original["id"] == nil ? "创建此计划任务？":"更新此计划任务？",details:"服务器会按所选周期执行 \(SysJob.titles[type] ?? type)。",destructive:false){let p=try payload();_=try await sysPath("POST",original["id"] == nil ? "cronjobs":"cronjobs/update",api,p);changed();dismiss()}
-        }.disabled(d["name",default:""].trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
-    }.navigationTitle(original["id"] == nil ? "新建计划":"编辑计划").onAppear{if !seeded{seed();seeded=true}}.sysActions($pending).task(id:"\(type)-\(fetchCounter)") {await options()} }
+    }
     @ViewBuilder var typeFields:some View{
         switch type{
         case "shell":

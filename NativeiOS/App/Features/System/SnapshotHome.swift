@@ -30,33 +30,52 @@ private struct SysSnapshotForm:View{
     var body:some View {Form{
         if let err{SysNotice(message:err){gen+=1}};if !ready && err==nil{ProgressView()}
         if ready{
-            Section("备份位置"){
-                if accounts.isEmpty{Text("请先添加备份账号。").foregroundStyle(.secondary)}
-                ForEach(accounts.indices,id:\.self){i in let a=accounts[i]; if let id=sysInt(a["id"]){
-                    Toggle(sysText(a["name"],sysText(a["type"])),isOn:Binding(get:{chosen.contains(id)},set:{on in
-                        if on{if mode == .sync{chosen=[id]}else{chosen.insert(id)}}else{chosen.remove(id)}
-                        if !chosen.contains(download){download=chosen.sorted().first ?? 0}
-                    }))
-                }}
-                if mode == .create && chosen.count>1 {Picker("还原下载来源",selection:$download){ForEach(accounts.indices,id:\.self){i in let a=accounts[i];if let id=sysInt(a["id"]),chosen.contains(id){Text(sysText(a["name"])).tag(id)}}}}
-            }
-            if mode == .create{
-                ForEach(groups.indices,id:\.self){i in let group=groups[i];let nodes=SysTree.flatten(tree?[group.0] as? [SysObject] ?? [])
-                    if !nodes.isEmpty {Section(group.1){ForEach(nodes.indices,id:\.self){j in let node=nodes[j];Toggle(isOn:Binding(get:{checks[group.0,default:[]].contains(node.id)},set:{on in if on{checks[group.0]=SysTree.toggle(node.id,on:true,in:tree?[group.0] as? [SysObject] ?? [],checked:checks[group.0,default:[]])}else{checks[group.0]=SysTree.toggle(node.id,on:false,in:tree?[group.0] as? [SysObject] ?? [],checked:checks[group.0,default:[]])}})){
-                        SysListLabel(title:node.label,detail:sysNum(node.size).map{sysBytes($0)} ?? "")
-                    }.disabled(node.disabled).padding(.leading,CGFloat(min(4,node.depth))*10)}}}
-                }
-                Section("附加内容"){ForEach(0..<2,id:\.self){i in let f=flagsSpec[i]; Toggle(f.1,isOn:Binding(get:{flags[f.0,default:false]},set:{flags[f.0]=$0}))}}
-                Section("日志"){Toggle("包含所有日志",isOn:Binding(get:{flagsSpec.dropFirst(2).allSatisfy{flags[$0.0,default:false]}},set:{new in for f in flagsSpec.dropFirst(2){flags[f.0]=new}}))
-                    ForEach(2..<flagsSpec.count,id:\.self){i in let f=flagsSpec[i]; Toggle(f.1,isOn:Binding(get:{flags[f.0,default:false]},set:{flags[f.0]=$0}))}
-                }
-                Section("选项"){TextField("描述（可选）",text:$desc);SecureField("快照密码（可选）",text:$secret);LabeledContent("超时（秒）"){TextField("秒数",text:$timeout).keyboardType(.numberPad).multilineTextAlignment(.trailing)}}
-            }
+            accountsSection
+            if mode == .create{ configurationSections }
             Button(mode == .create ? "开始创建":"同步快照"){
                 pending=SysConfirmation(title:mode == .create ? "创建服务器快照？":"从所选账号同步快照？",details:"任务由服务器执行，可在日志中查看结果。",destructive:false){try await submit();changed();dismiss()}
             }.disabled(chosen.isEmpty)
         }
     }.navigationTitle(mode == .create ? "创建快照":"同步快照").sysActions($pending).task(id:gen){await load()}}
+    @ViewBuilder private var accountsSection:some View {
+        Section("备份位置"){
+            if accounts.isEmpty{Text("请先添加备份账号。").foregroundStyle(.secondary)}
+            ForEach(accounts.indices,id:\.self){i in let a=accounts[i]; if let id=sysInt(a["id"]){
+                Toggle(sysText(a["name"],sysText(a["type"])),isOn:Binding(get:{chosen.contains(id)},set:{on in
+                    if on{if mode == .sync{chosen=[id]}else{chosen.insert(id)}}else{chosen.remove(id)}
+                    if !chosen.contains(download){download=chosen.sorted().first ?? 0}
+                }))
+            }}
+            if mode == .create && chosen.count>1 {Picker("还原下载来源",selection:$download){ForEach(accounts.indices,id:\.self){i in let a=accounts[i];if let id=sysInt(a["id"]),chosen.contains(id){Text(sysText(a["name"])).tag(id)}}}}
+        }
+    }
+    @ViewBuilder private var configurationSections:some View {
+        treeSections
+        Section("附加内容"){ForEach(0..<2,id:\.self){i in let f=flagsSpec[i]; Toggle(f.1,isOn:Binding(get:{flags[f.0,default:false]},set:{flags[f.0]=$0}))}}
+        Section("日志"){Toggle("包含所有日志",isOn:Binding(get:{flagsSpec.dropFirst(2).allSatisfy{flags[$0.0,default:false]}},set:{new in for f in flagsSpec.dropFirst(2){flags[f.0]=new}}))
+            ForEach(2..<flagsSpec.count,id:\.self){i in let f=flagsSpec[i]; Toggle(f.1,isOn:Binding(get:{flags[f.0,default:false]},set:{flags[f.0]=$0}))}
+        }
+        Section("选项"){TextField("描述（可选）",text:$desc);SecureField("快照密码（可选）",text:$secret);LabeledContent("超时（秒）"){TextField("秒数",text:$timeout).keyboardType(.numberPad).multilineTextAlignment(.trailing)}}
+    }
+    @ViewBuilder private var treeSections:some View {
+        ForEach(groups.indices,id:\.self){i in
+            let group=groups[i]
+            let nodes=SysTree.flatten(tree?[group.0] as? [SysObject] ?? [])
+            if !nodes.isEmpty {
+                Section(group.1){
+                    ForEach(nodes.indices,id:\.self){j in nodeToggle(nodes[j],groupKey:group.0)}
+                }
+            }
+        }
+    }
+    private func nodeToggle(_ node:SysTreeLeaf,groupKey:String)->some View {
+        let binding=Binding<Bool>(get:{checks[groupKey,default:[]].contains(node.id)},set:{on in
+            checks[groupKey]=SysTree.toggle(node.id,on:on,in:tree?[groupKey] as? [SysObject] ?? [],checked:checks[groupKey,default:[]])
+        })
+        return Toggle(isOn:binding){
+            SysListLabel(title:node.label,detail:sysNum(node.size).map{sysBytes($0)} ?? "")
+        }.disabled(node.disabled).padding(.leading,CGFloat(min(4,node.depth))*10)
+    }
     @MainActor func load()async{do{
         let r=try await sysPath("POST","backups/search",api,["page":1,"pageSize":100,"type":"","name":""]);accounts=try sysRows(r)
         if mode == .create {let d=try sysObj(await sysPath("GET","settings/snapshot/load",api)); tree=d
