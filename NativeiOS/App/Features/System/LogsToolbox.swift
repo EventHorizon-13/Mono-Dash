@@ -16,18 +16,24 @@ struct ToolboxHome:View {
 }
 struct SysInfoHome:View {
     let api:PanelAPI;let title:String,method:String,route:String;let fields:[(String,String)]
-    @State private var obj:SysObject?,err:String?,gen=0
+    @State private var obj:SysObject?
+    @State private var err:String?
+    @State private var gen=0
     var body:some View {List { if let err{SysNotice(message:err){gen+=1}}; if let obj{SysFacts(obj:obj,keys:fields)}else if err==nil{ProgressView()} }.navigationTitle(title).refreshable{await load()}.task(id:gen){await load()} }
     @MainActor func load()async{do{ obj=try sysObj(await sysPath(method,route,api,method=="POST" ? [:] : nil));err=nil }catch{if !Task.isCancelled{err=error.localizedDescription}}}
 }
 private struct SysUsers:View {
     let api:PanelAPI
-    @State var values:[String]?,error:String?,gen=0
+    @State var values:[String]?
+    @State var error:String?
+    @State var gen=0
     var body:some View {List { if let error{SysNotice(message:error){gen+=1}}; if let values { ForEach(values,id:\.self){Text($0)} }else if error==nil{ProgressView()} }.navigationTitle("系统用户").task(id:gen){do{ guard let v=try await sysPath("GET","toolbox/device/users",api) as? [String] else{throw SysError.shape};values=v;error=nil }catch{if !Task.isCancelled{self.error=error.localizedDescription}}} }
 }
 private struct SysScan:View {
     let api:PanelAPI
-    @State var data:SysObject?,err:String?,gen=0
+    @State var data:SysObject?
+    @State var err:String?
+    @State var gen=0
     let names=["systemClean":"系统缓存","backupClean":"备份","uploadClean":"上传","downloadClean":"下载","systemLogClean":"系统日志","containerClean":"容器"]
     var body:some View {List { if let err {SysNotice(message:err){gen+=1}}
         if let data {
@@ -52,7 +58,11 @@ struct LogsHome:View {
 }
 struct SysLogList:View {
     let api:PanelAPI;let kind:SysLogKind
-    @State var gen=0,pending:SysConfirmation?,status="",exported:String?,search=""
+    @State var gen=0
+    @State var pending:SysConfirmation?
+    @State var status=""
+    @State var exported:String?
+    @State var search=""
     var filterBody:SysObject{if kind == .ssh{return ["Status":status.isEmpty ? "All":status]};return status.isEmpty ? [:]:["status":status]}
     var fields:[(String,String)]{[("name","名称"),("source","来源"),("operation","操作"),("operate","操作"),("type","类型"),("node","节点"),("status","状态"),("taskStatus","任务状态"),("user","用户"),("authMode","认证方式"),("ip","IP"),("address","地址"),("port","端口"),("area","地区"),("path","路径"),("method","方法"),("userAgent","客户端"),("agent","客户端"),("latency","延迟"),("currentStep","当前步骤"),("createdAt","时间"),("dateStr","时间"),("endAt","结束时间"),("detailZH","详情"),("detailEN","Details"),("message","消息"),("errorMsg","错误")]}
     var body:some View{
@@ -81,7 +91,10 @@ struct SysLogList:View {
 }
 private struct SysSystemLog:View {
     let api:PanelAPI
-    @State var files:[String]?, core=false,err:String?,gen=0
+    @State var files:[String]?
+    @State var core=false
+    @State var err:String?
+    @State var gen=0
     var body:some View{List{Picker("组件",selection:$core){Text("Agent").tag(false);Text("Core").tag(true)}.pickerStyle(.segmented)
         if let err{SysNotice(message:err){gen+=1}}; if let files{if files.isEmpty{ContentUnavailableView("没有日志文件",systemImage:"doc.text")}; ForEach(files,id:\.self){ f in NavigationLink(f){SysLogContent(api:api,type:"system",name:core ? "Core-"+f:f,taskID:"")} }}else if err==nil{ProgressView()}
     }.navigationTitle("系统日志").task(id:gen){do{guard let a=try await sysPath("GET","logs/system/files",api) as? [String] else{throw SysError.shape}; files=a;err=nil}catch{if !Task.isCancelled{err=error.localizedDescription}}}}
@@ -89,7 +102,14 @@ private struct SysSystemLog:View {
 struct SysLogContent:View {
     let api:PanelAPI;let type:String,name:String,taskID:String
     @Environment(\.scenePhase) private var phase
-    @State var content:String?,err:String?,gen=0,page=1,latest=true,executing=false,remoteStatus="",shareURL:URL?
+    @State var content:String?
+    @State var err:String?
+    @State var gen=0
+    @State var page=1
+    @State var latest=true
+    @State var executing=false
+    @State var remoteStatus=""
+    @State var shareURL:URL?
     var body:some View{
         List {
             if type=="task"{LabeledContent("执行状态",value:remoteStatus.isEmpty ? "未报告":remoteStatus);if executing{ProgressView("任务执行中，每 2 秒更新").font(.footnote)}}

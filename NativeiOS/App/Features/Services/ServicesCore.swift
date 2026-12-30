@@ -57,7 +57,8 @@ struct SvcEditor: View {
     let save:(SvcData) async throws -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var values:[String:String]
-    @State private var busy=false, confirmOpen=false
+    @State private var busy=false
+    @State private var confirmOpen=false
     @State private var error:String?
     init(_ title:String, _ fields:[SvcField], confirm:String="将修改服务器上的设置。", dismissAfterSave:Bool=true, save:@escaping (SvcData) async throws -> Void){
         self.title=title;self.fields=fields;self.confirm=confirm;self.dismissAfterSave=dismissAfterSave;self.save=save
@@ -118,7 +119,8 @@ struct SvcOptionLookup:View {
 }
 struct SvcAction:View {
     let title:String, detail:String, destructive:Bool, perform:() async throws -> Void
-    @State private var show=false, busy=false
+    @State private var show=false
+    @State private var busy=false
     @State private var result:String?
     init(_ title:String,detail:String="",destructive:Bool=false,perform:@escaping () async throws -> Void){self.title=title;self.detail=detail;self.destructive=destructive;self.perform=perform}
     var body:some View{
@@ -129,7 +131,9 @@ struct SvcAction:View {
 }
 struct SvcFetch<Content:View>:View {
     let load:() async throws -> Any, content:(Any)->Content
-    @State private var value:Any?, error:String?, active=true
+    @State private var value:Any?
+    @State private var error:String?
+    @State private var active=true
     init(load:@escaping () async throws -> Any,@ViewBuilder content:@escaping (Any)->Content){self.load=load;self.content=content}
     private func refresh()async{active=true;defer{active=false};do{let next=try await load();try Task.checkCancellation();value=next;error=nil}catch is CancellationError{}catch{self.error=error.localizedDescription}}
     var body:some View {
@@ -140,7 +144,12 @@ struct SvcFetch<Content:View>:View {
 }
 struct SvcPaged<Detail:View>:View{
     let title:String,api:PanelAPI,path:String,query:[String:String],image:((SvcData)->AnyView)?,makeBody:(Int,String)->SvcData,headline:[String],sub:[String],detail:(SvcData)->Detail
-    @State private var rows:[SvcData]=[],page=1, more=false, busy=false, q="",error:String?
+    @State private var rows:[SvcData]=[]
+    @State private var page=1
+    @State private var more=false
+    @State private var busy=false
+    @State private var q=""
+    @State private var error:String?
     @State private var generation=UUID()
     init(_ title:String,_ api:PanelAPI,_ path:String,headline:[String],sub:[String]=[],query:[String:String]=[:],image:((SvcData)->AnyView)?=nil,body:@escaping (Int,String)->SvcData={p,s in ["page":p,"pageSize":30,"info":s]},@ViewBuilder detail:@escaping(SvcData)->Detail){self.title=title;self.api=api;self.path=path;self.headline=headline;self.sub=sub;self.query=query;self.image=image;self.makeBody=body;self.detail=detail}
     private func fetch(_ next:Int)async{

@@ -36,7 +36,8 @@ enum AppWire {
 }
 struct AppsHome:View{
     let api:PanelAPI
-    @State private var category=0, tag=""
+    @State private var category=0
+    @State private var tag=""
     @State private var dockerWarning:String?
     var body:some View{
         let installed=category != 0

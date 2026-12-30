@@ -60,7 +60,9 @@ struct ContainersHome: View {
 }
 struct OpContainerList: View {
   let api: PanelAPI
-  @State private var state = "all", hideApps = false, sort = "default"
+  @State private var state = "all"
+  @State private var hideApps = false
+  @State private var sort = "default"
   var body: some View {
     OpRecords(
       "容器列表",
@@ -179,7 +181,8 @@ struct OpContainerDetail: View {
 }
 struct OpExec: View {
   let api: PanelAPI, id: String
-  @State private var user = "", command = "/bin/sh"
+  @State private var user = ""
+  @State private var command = "/bin/sh"
   var body: some View {
     OpReader("连接终端", load: { try await opDocker(api, "users", ["name": id]) }) { x in
       let us = x as? [String] ?? []
@@ -276,8 +279,13 @@ struct OpContainerEdit: View {
 }
 struct OpDockerLog: View {
   let api: PanelAPI, name: String, composePath: String?
-  @State private var tail = "200", since = "all", stamp = false, follow = false, lines: [String] = [],
-    error = "", generation = 0
+  @State private var tail = "200"
+  @State private var since = "all"
+  @State private var stamp = false
+  @State private var follow = false
+  @State private var lines: [String] = []
+  @State private var error = ""
+  @State private var generation = 0
   var body: some View {
     List {
       Section {
@@ -368,7 +376,9 @@ struct OpContainerMonitor: View {
     Metric(title: "网络", unit: "KB", series: [("networkRX", "接收"), ("networkTX", "发送")]),
     Metric(title: "磁盘 I/O", unit: "MB", series: [("ioRead", "读取"), ("ioWrite", "写入")]),
   ]
-  @State private var samples = [Sample](), err = "", interval = 2
+  @State private var samples = [Sample]()
+  @State private var err = ""
+  @State private var interval = 2
   @Environment(\.scenePhase) private var scene
   var body: some View {
     List {

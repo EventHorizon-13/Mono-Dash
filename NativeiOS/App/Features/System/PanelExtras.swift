@@ -5,7 +5,10 @@ import UniformTypeIdentifiers
 
 struct SysPanelAPIInfo:View{
     let api:PanelAPI
-    @State private var masked="",err:String?,copied=false,pending:SysConfirmation?
+    @State private var masked=""
+    @State private var err:String?
+    @State private var copied=false
+    @State private var pending:SysConfirmation?
     var body:some View{Form{
         if let err{SysNotice(message:err)}
         Section{LabeledContent("API 密钥",value:masked.isEmpty ? "—":masked)

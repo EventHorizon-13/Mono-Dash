@@ -118,7 +118,11 @@ func opReadJob(_ api: PanelAPI, id: String, unifiedFirewall: Bool) async throws 
 struct OpTaskLog: View {
   let api: PanelAPI, id: String
   var unifiedFirewall = false
-  @State private var data: OpMap?, error = "", generation = 0, legacy = false, tracking = false
+  @State private var data: OpMap?
+  @State private var error = ""
+  @State private var generation = 0
+  @State private var legacy = false
+  @State private var tracking = false
   var body: some View {
     List {
       if let data {
@@ -172,7 +176,9 @@ struct OpTaskLog: View {
 struct OpRules: View {
   let api: PanelAPI, u: Bool, p: String, type: String
   var fw: OpFirewall { .init(api: api) }
-  @State private var state = "", action = "", family = ""
+  @State private var state = ""
+  @State private var action = ""
+  @State private var family = ""
   var body: some View {
     OpRecords(
       "防火墙规则",
@@ -378,7 +384,9 @@ struct OpRuleEdit: View {
 }
 struct OpRuleImport: View {
   let api: PanelAPI, p: String
-  @State private var pick = false, rules = [OpMap](), error = ""
+  @State private var pick = false
+  @State private var rules = [OpMap]()
+  @State private var error = ""
   var body: some View {
     List {
       Button("选择规则 JSON 文件") { pick = true }

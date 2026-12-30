@@ -199,7 +199,12 @@ struct OpProcessForm: View {
 
 struct OpSupervisorLog: View {
   let api: PanelAPI, name: String, file: String?
-  @State private var tail = 500, follow = false, error = "", lines = "", busy = true, generation = 0
+  @State private var tail = 500
+  @State private var follow = false
+  @State private var error = ""
+  @State private var lines = ""
+  @State private var busy = true
+  @State private var generation = 0
   @Environment(\.scenePhase) private var scene
 
   var body: some View {

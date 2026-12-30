@@ -9,10 +9,23 @@ struct DashboardHome:View {
     let api:PanelAPI
     var isActive=true
     @Environment(\.scenePhase) private var phase
-    @State private var base:SysObject=[:], current:SysObject=[:]
-    @State private var history:[SysSample]=[], prev:SysObject=[:], stamp:Date?, prevStamp:Date?
-    @State private var fail:String?, io="all", net="all", ios:[String]=[], nets:[String]=[], reset=0
-    @State private var running=true, serial=0, networkChart=false, interval=1, fetchMillis:Int?
+    @State private var base:SysObject=[:]
+    @State private var current:SysObject=[:]
+    @State private var history:[SysSample]=[]
+    @State private var prev:SysObject=[:]
+    @State private var stamp:Date?
+    @State private var prevStamp:Date?
+    @State private var fail:String?
+    @State private var io="all"
+    @State private var net="all"
+    @State private var ios:[String]=[]
+    @State private var nets:[String]=[]
+    @State private var reset=0
+    @State private var running=true
+    @State private var serial=0
+    @State private var networkChart=false
+    @State private var interval=1
+    @State private var fetchMillis:Int?
     var body:some View { List {
         if current.isEmpty && fail==nil { ProgressView("连接面板…") }
         if let fail { SysNotice(message:fail){reset+=1} }
@@ -128,7 +141,10 @@ struct DashboardHome:View {
 
 struct DiskHome:View {
     let api:PanelAPI
-    @State private var data:SysObject=[:], fail:String?, revision=0, pending:SysConfirmation?
+    @State private var data:SysObject=[:]
+    @State private var fail:String?
+    @State private var revision=0
+    @State private var pending:SysConfirmation?
     var body:some View {
         List {
             if let fail { SysNotice(message:fail) {revision+=1} }

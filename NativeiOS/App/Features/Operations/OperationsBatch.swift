@@ -16,7 +16,10 @@ struct OpJSONDocument: FileDocument {
 }
 struct OpJSONExport: View {
   let title: String, filename: String, read: () async throws -> [OpMap]
-  @State private var exporting = false, busy = false, doc: OpJSONDocument?, notice = ""
+  @State private var exporting = false
+  @State private var busy = false
+  @State private var doc: OpJSONDocument?
+  @State private var notice = ""
   var body: some View {
     Section {
       Button {
@@ -189,8 +192,12 @@ struct OpDockerOverview: View {
 
 struct OpLegacyImport: View {
   let api: PanelAPI
-  @State private var pick = false, ask = false, busy = false
-  @State private var entries = [LegacyImportRule](), selection = Set<Int>(), notice = ""
+  @State private var pick = false
+  @State private var ask = false
+  @State private var busy = false
+  @State private var entries = [LegacyImportRule]()
+  @State private var selection = Set<Int>()
+  @State private var notice = ""
   var body: some View {
     List {
       Button("选择端口规则文件", systemImage: "doc") { pick = true }.disabled(busy)

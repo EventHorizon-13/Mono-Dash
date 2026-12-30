@@ -2,7 +2,8 @@
 import SwiftUI
 
 struct SnapshotHome:View {
-    let api:PanelAPI;@State private var gen=0,mode:SysSnapshotMode?
+    let api:PanelAPI;@State private var gen=0
+    @State private var mode:SysSnapshotMode?
     var body:some View{SysPage(api:api,title:"系统快照",route:"settings/snapshot/search",filters:["info":"","orderBy":"createdAt","order":"null"],searchKey:"info",generation:gen){r in NavigationLink {SysSnapshotDetail(api:api,row:r,changed:{gen+=1})}label:{SysListLabel(title:sysText(r["name"]),detail:"\(sysText(r["status"])) · \(sysText(r["createdAt"]))",symbol:"clock.arrow.circlepath")}}
     .toolbar{Menu{Button("创建快照"){mode = .create};Button("同步已有快照"){mode = .sync}}label:{Image(systemName:"plus")}.accessibilityLabel("快照选项")}
     .sheet(item:$mode){m in NavigationStack{SysSnapshotForm(api:api,mode:m,changed:{gen+=1}).toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){mode=nil}}}}}}
@@ -11,7 +12,19 @@ enum SysSnapshotMode:String,Identifiable{case create,sync;var id:String{rawValue
 private struct SysSnapshotForm:View{
     let api:PanelAPI;let mode:SysSnapshotMode;let changed:()->Void
     @Environment(\.dismiss) var dismiss
-    @State var accounts:[SysObject]=[],chosen=Set<Int>(),download=0,tree:SysObject?,checks=[String:Set<String>](),flags=[String:Bool](),secret="",desc="",timeout="3600",err:String?,gen=0,ready=false,pending:SysConfirmation?
+    @State var accounts:[SysObject]=[]
+    @State var chosen=Set<Int>()
+    @State var download=0
+    @State var tree:SysObject?
+    @State var checks=[String:Set<String>]()
+    @State var flags=[String:Bool]()
+    @State var secret=""
+    @State var desc=""
+    @State var timeout="3600"
+    @State var err:String?
+    @State var gen=0
+    @State var ready=false
+    @State var pending:SysConfirmation?
     let groups=[("appData","应用"),("panelData","面板"),("backupData","备份")]
     let flagsSpec=[("withDockerConf","Docker 配置"),("withMonitorData","监控历史"),("withLoginLog","登录日志"),("withOperationLog","操作日志"),("withSystemLog","系统日志"),("withTaskLog","任务日志")]
     var body:some View {Form{
@@ -63,7 +76,10 @@ private struct SysSnapshotForm:View{
 private struct SysSnapshotDetail:View{
     let api:PanelAPI;let row:SysObject;let changed:()->Void
     @Environment(\.dismiss) var dismiss
-    @State var desc="",secret="",deleteFile=false,pending:SysConfirmation?
+    @State var desc=""
+    @State var secret=""
+    @State var deleteFile=false
+    @State var pending:SysConfirmation?
     var body:some View{Form{
         Section("详情"){SysFacts(obj:row,keys:[("name","名称"),("createdAt","创建时间"),("status","状态"),("version","版本"),("sourceAccounts","备份账号"),("downloadAccount","下载来源"),("message","消息"),("recoverStatus","恢复状态"),("recoverMessage","恢复消息"),("rollbackStatus","回滚状态")]);if row["size"] != nil{LabeledContent("大小",value:sysBytes(row["size"]))}}
         if let task=row["taskID"] as? String,!task.isEmpty,task != "0"{NavigationLink("查看任务日志"){SysLogContent(api:api,type:"task",name:"",taskID:task)}}

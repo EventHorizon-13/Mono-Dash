@@ -2,7 +2,9 @@
 import SwiftUI
 
 struct BackupHome:View {
-    let api:PanelAPI; @State private var gen=0,adding=false,filter=""
+    let api:PanelAPI; @State private var gen=0
+    @State private var adding=false
+    @State private var filter=""
     var body:some View{SysPage(api:api,title:"备份账号",route:"backups/search",filters:["name":"","type":filter],searchKey:"name",generation:gen){r in
         NavigationLink {SysAccountForm(api:api,original:r,changed:{gen+=1})}label:{SysListLabel(title:sysText(r["name"]),detail:[sysText(r["type"],""),sysText(r["bucket"],""),sysText(r["backupPath"],"")].filter{!$0.isEmpty}.joined(separator:" · "),symbol:"externaldrive")}
     }.id(filter).toolbar{Menu{Picker("账号类型",selection:$filter){Text("全部").tag("");ForEach(SysAccount.types,id:\.self){Text($0).tag($0)}}}label:{Image(systemName:"line.3.horizontal.decrease.circle")}.accessibilityLabel("按类型筛选");Button{adding=true}label:{Image(systemName:"plus")}.accessibilityLabel("添加备份账号")}.sheet(isPresented:$adding){NavigationStack{SysAccountForm(api:api,original:[:],changed:{gen+=1}).toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){adding=false}}}}}}
@@ -10,7 +12,12 @@ struct BackupHome:View {
 private struct SysAccountForm:View {
     let api:PanelAPI;let original:SysObject;let changed:()->Void
     @Environment(\.dismiss) var dismiss
-    @State var type="SFTP",d:[String:String]=[:],pending:SysConfirmation?,msg:String?,buckets:[String]=[],seeded=false
+    @State var type="SFTP"
+    @State var d:[String:String]=[:]
+    @State var pending:SysConfirmation?
+    @State var msg:String?
+    @State var buckets:[String]=[]
+    @State var seeded=false
     var editing:Bool{sysInt(original["id"]) != nil}
     var auth:[SysFieldSpec]{
         switch type{
@@ -58,7 +65,9 @@ private struct SysAccountForm:View {
 
 private struct SysLocalBackupPath:View {
     let api:PanelAPI
-    @State var path:String?,err:String?,generation=0
+    @State var path:String?
+    @State var err:String?
+    @State var generation=0
     var body:some View{List{if let err{SysNotice(message:err){generation+=1}}else if let path{Text(path).textSelection(.enabled)}else{ProgressView()}}.navigationTitle("本地备份目录").task(id:generation){
         do{guard let v=try await sysPath("GET","backups/local",api) as? String else{throw SysError.shape};path=v;err=nil}catch{if !Task.isCancelled{err=error.localizedDescription}}
     }}

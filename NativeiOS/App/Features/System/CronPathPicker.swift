@@ -4,7 +4,14 @@ import SwiftUI
 struct SysRemotePathPicker:View{
     let api:PanelAPI;let foldersOnly:Bool,multi:Bool
     @Binding var value:String
-    @State private var path="/",page=1,total=0,revision=0,files:[PanelFile]=[],err:String?,busy=false,hidden=false
+    @State private var path="/"
+    @State private var page=1
+    @State private var total=0
+    @State private var revision=0
+    @State private var files:[PanelFile]=[]
+    @State private var err:String?
+    @State private var busy=false
+    @State private var hidden=false
     @Environment(\.dismiss) private var dismiss
     private var chosen:[String]{multi ? value.split(separator:",").map(String.init):(value.isEmpty ? []:[value])}
     var body:some View{List{

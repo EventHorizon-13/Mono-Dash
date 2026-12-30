@@ -33,7 +33,8 @@ enum WebWire {
 }
 struct WebsiteHome:View{
     let api:PanelAPI
-    @State private var type="",openRestyMissing=false
+    @State private var type=""
+    @State private var openRestyMissing=false
     var body:some View{
         Group{if openRestyMissing{ContentUnavailableView {Label("尚未安装 OpenResty",systemImage:"shippingbox")} description:{Text("需要安装 OpenResty 才能管理网站。")} actions:{NavigationLink("前往安装"){StoreDetails(api:api,key:"openresty")}}.navigationTitle("网站")}
         else{SvcPaged("网站",api,WebWire.base+"/search",headline:["primaryDomain","alias"],sub:["type","status","remark"],body:{p,s in var b:SvcData=["order":"descending","orderBy":"createdAt","page":p,"pageSize":30];if !s.isEmpty{b["name"]=s;b["orderBy"]="favorite"};if !type.isEmpty{b["type"]=type};return b}){r in WebsiteDetail(api:api,id:SvcValues.int(r["id"]))}.id(type)}}

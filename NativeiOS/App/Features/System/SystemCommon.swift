@@ -34,8 +34,15 @@ struct SysPage<Row:View>:View {
     let api:PanelAPI; let title:String; let route:String
     var filters:SysObject = [:]; var searchKey:String? = nil
     var generation:Int = 0; let row:(SysObject)->Row
-    @State private var needle = "", submitted = "", page = 1, total:Int?
-    @State private var rows:[SysObject] = [], fail:String?, busy=false, reload=0, serial=0
+    @State private var needle = ""
+    @State private var submitted = ""
+    @State private var page = 1
+    @State private var total:Int?
+    @State private var rows:[SysObject] = []
+    @State private var fail:String?
+    @State private var busy=false
+    @State private var reload=0
+    @State private var serial=0
     var body:some View { List {
         if busy { ProgressView("正在读取…") }
         if let fail { SysNotice(message:fail) { reload += 1 } }
@@ -74,7 +81,8 @@ struct SysConfirmation:Identifiable {
     let id=UUID(); let title:String; let details:String; var destructive:Bool=true; let execute:@MainActor ()async throws->Void
 }
 struct SysActionState:ViewModifier {
-    @Binding var pending:SysConfirmation?; @State private var working=false, failure:String?
+    @Binding var pending:SysConfirmation?; @State private var working=false
+    @State private var failure:String?
     func body(content:Content)->some View {
         content.disabled(working)
         .overlay { if working { ProgressView("正在提交…").padding().glassEffect(.regular,in:.rect(cornerRadius:16)) } }

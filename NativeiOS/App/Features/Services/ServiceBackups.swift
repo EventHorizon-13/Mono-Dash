@@ -15,7 +15,10 @@ struct ServiceBackups:View{
 }
 struct ServiceBackupRecord:View{
     let api:PanelAPI,target:SvcData,r:SvcData,onTask:(String)->Void
-    @State private var local:URL?,progress=0.0,busy=false,message:String?
+    @State private var local:URL?
+    @State private var progress=0.0
+    @State private var busy=false
+    @State private var message:String?
     var body:some View{List{SvcFacts(r,[("fileName","文件名"),("fileDir","位置"),("createdAt","创建时间"),("status","状态"),("message","说明"),("description","备注"),("accountName","账户")])
         NavigationLink("恢复此备份"){SvcEditor("恢复备份",[SvcField("secret","解密密码（未加密留空）",.secret)],confirm:"将以 \(SvcValues.text(r["fileName"])) 覆盖当前数据。"){v in var b=target.merging(v){_,n in n};let task=UUID().uuidString;b["file"]=(SvcValues.text(r["fileDir"]) as NSString).appendingPathComponent(SvcValues.text(r["fileName"]));b["taskID"]=task;b["downloadAccountID"]=SvcValues.int(r["downloadAccountID"]);if SvcValues.text(target["type"])=="app"{b["backupRecordID"]=SvcValues.int(r["id"]);b["timeout"]=1800};_=try await api.request("POST","/api/v2/backups/recover",body:b,query:["operateNode":"local"]);onTask(task)}}
         if let local{ShareLink(item:local){Label("保存或分享下载的文件",systemImage:"square.and.arrow.up")}}else if busy{ProgressView(value:progress)}else{Button("下载到本机"){Task{await download()}}}
@@ -26,7 +29,11 @@ struct ServiceBackupRecord:View{
 }
 struct ImportServiceBackup:View{
     let api:PanelAPI,type:String,name:String,detail:String,onTask:(String)->Void
-    @State private var gen=0,pick=false,uploading=false,progress=0.0,error:String?
+    @State private var gen=0
+    @State private var pick=false
+    @State private var uploading=false
+    @State private var progress=0.0
+    @State private var error:String?
     var body:some View{SvcFetch(load:{
         let raw=try await api.request("GET","/api/v2/settings/basedir");guard let base=raw as? String,base.hasPrefix("/"),[type,name,detail].allSatisfy({!$0.isEmpty && !$0.contains("/") && $0 != "." && $0 != ".."}) else{throw SvcProblem("无法确定实例导入目录。")}
         let dir=(base as NSString).appendingPathComponent("uploads/database/\(type)/\(name)/\(detail)");let d=try await api.request("POST","/api/v2/files/search",body:["path":dir,"expand":true,"showHidden":false,"page":1,"pageSize":200,"sortBy":"name","sortOrder":"descending"])

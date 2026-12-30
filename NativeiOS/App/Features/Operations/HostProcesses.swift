@@ -8,8 +8,13 @@ struct ProcessHome: View {
 }
 struct OpStream: View {
   let api: PanelAPI, sessions: Bool
-  @State private var mode = "ps", q = "", sort = "cpuValue", items = [OpMap](), failure = "",
-    waiting = true, reconnect = 0
+  @State private var mode = "ps"
+  @State private var q = ""
+  @State private var sort = "cpuValue"
+  @State private var items = [OpMap]()
+  @State private var failure = ""
+  @State private var waiting = true
+  @State private var reconnect = 0
   @Environment(\.scenePhase) private var scene
   var kind: String { sessions ? "ssh" : mode }
   var filtered: [OpMap] {
@@ -480,8 +485,12 @@ struct OpSSHSecretDetails: View {
 
 struct OpSSHExportLogs: View {
   let api: PanelAPI
-  @State private var status: String, search = ""
-  @State private var busy = false, progress = 0.0, error = "", saved: URL?
+  @State private var status: String
+  @State private var search = ""
+  @State private var busy = false
+  @State private var progress = 0.0
+  @State private var error = ""
+  @State private var saved: URL?
   init(api: PanelAPI, initialStatus: String = "All") {
     self.api = api
     _status = State(initialValue: initialStatus)

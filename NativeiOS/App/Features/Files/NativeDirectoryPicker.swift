@@ -4,9 +4,13 @@ import SwiftUI
 struct NativeDirectoryPicker:View {
     let desk:FileDesk,initial:String,onSelect:(String)->Void
     @Environment(\.dismiss) private var dismiss
-    @State private var path="",page=1,total=0
+    @State private var path=""
+    @State private var page=1
+    @State private var total=0
     @State private var rows=[PanelFile]()
-    @State private var loading=false,error:String?,loadedPath:String?
+    @State private var loading=false
+    @State private var error:String?
+    @State private var loadedPath:String?
     var body:some View {
         List {
             Section{Text(path).font(.subheadline.monospaced());if path != "/" {Button("上一级",systemImage:"arrow.up"){go(FilePaths.parent(path))}}}

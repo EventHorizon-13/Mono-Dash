@@ -34,9 +34,17 @@ enum SvcPathWire {
 struct SvcRemotePathPicker:View{
     let api:PanelAPI,mode:SvcPathMode
     @Binding var value:String
-    @State private var path:String, jump:String
-    @State private var hidden=true,loading=true,total=0,page=1,revision=0
-    @State private var items:[PanelFile]=[],loadedPath:String?,error:String?,invalidJump:String?
+    @State private var path:String
+    @State private var jump:String
+    @State private var hidden=true
+    @State private var loading=true
+    @State private var total=0
+    @State private var page=1
+    @State private var revision=0
+    @State private var items:[PanelFile]=[]
+    @State private var loadedPath:String?
+    @State private var error:String?
+    @State private var invalidJump:String?
     @Environment(\.dismiss) private var dismiss
     init(api:PanelAPI,mode:SvcPathMode,value:Binding<String>){
         self.api=api;self.mode=mode;_value=value
@@ -134,7 +142,8 @@ enum SvcMountWire {
 struct SvcRemoteMountsEditor:View {
     let api:PanelAPI
     @Binding var value:String
-    @State private var rows:[SvcMountRow],error:String?
+    @State private var rows:[SvcMountRow]
+    @State private var error:String?
     @Environment(\.dismiss) private var dismiss
     init(api:PanelAPI,value:Binding<String>){self.api=api;_value=value
         let parsed=Result{try SvcMountWire.rows(value.wrappedValue)}

@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import pwd
 from pathlib import Path
 import subprocess
 import sys
@@ -35,8 +36,12 @@ def merge_approval(path):
     entries = json.loads(path.read_text()) if path.exists() else []
     if not isinstance(entries,list) or not all(isinstance(x,dict) for x in entries):
         raise ValueError("Unexpected SwiftPM approval file format")
-    if ENTRY not in entries:
-        entries = [*entries,ENTRY]
+    # Xcode keys permissions by package + target. Keep our reviewed revision
+    # first; do not leave an older grant for the same plug-in active.
+    remaining=[x for x in entries if not (str(x.get("packageIdentity","")).lower()==ENTRY["packageIdentity"] and x.get("targetName")==ENTRY["targetName"])]
+    updated=[ENTRY,*remaining]
+    if entries != updated:
+        entries = updated
         with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as temp:
             json.dump(entries,temp,indent=2);temp.write("\n");tmp=Path(temp.name)
         os.replace(tmp, path)
@@ -51,6 +56,7 @@ def main():
     actual=subprocess.check_output(["git","-C",str(checkout),"rev-parse","HEAD"],text=True).strip()
     if actual != REV: raise SystemExit("SwiftTerm revision changed; review required")
     verify_sources(checkout)
-    merge_approval(Path.home()/"Library/org.swift.swiftpm/security/plugins.json")
+    home=Path(os.environ.get("CFFIXED_USER_HOME") or pwd.getpwuid(os.getuid()).pw_dir)
+    merge_approval(home/"Library/org.swift.swiftpm/security/plugins.json")
     print("Approved only SwiftTermBuildInfoPlugin at reviewed SwiftTerm "+REV+"; package and macro validation remain enabled.")
 if __name__=="__main__": main()

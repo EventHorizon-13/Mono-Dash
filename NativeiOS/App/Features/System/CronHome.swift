@@ -2,7 +2,8 @@
 import SwiftUI
 
 struct CronHome:View {
-    let api:PanelAPI; @State private var gen=0,adding=false
+    let api:PanelAPI; @State private var gen=0
+    @State private var adding=false
     var body:some View{SysPage(api:api,title:"计划任务",route:"cronjobs/search",filters:["info":"","orderBy":"createdAt","order":"descending"],searchKey:"info",generation:gen){r in NavigationLink{
         SysCronDetail(api:api,id:sysInt(r["id"]) ?? 0,changed:{gen+=1})
     }label:{SysListLabel(title:sysText(r["name"]),detail:[sysText(r["type"]),sysText(r["spec"]),sysText(r["status"])].joined(separator:" · "),symbol:"calendar.badge.clock")}}
@@ -12,7 +13,10 @@ struct CronHome:View {
 private struct SysCronDetail:View{
     let api:PanelAPI,id:Int;let changed:()->Void
     @Environment(\.dismiss) var dismiss
-    @State var r:SysObject?,err:String?,gen=0,pending:SysConfirmation?
+    @State var r:SysObject?
+    @State var err:String?
+    @State var gen=0
+    @State var pending:SysConfirmation?
     var body:some View{List{
         if let err{SysNotice(message:err){gen+=1}}
         if let r{
@@ -34,7 +38,10 @@ private struct SysCronDetail:View{
 }
 private struct SysCronRecords:View{
     let api:PanelAPI,id:Int
-    @State var end=Date(),days=30,gen=0,pending:SysConfirmation?
+    @State var end=Date()
+    @State var days=30
+    @State var gen=0
+    @State var pending:SysConfirmation?
     var filters:SysObject{let fmt=ISO8601DateFormatter();return ["cronjobID":id,"startTime":fmt.string(from:end.addingTimeInterval(-Double(days)*86400)),"endTime":fmt.string(from:end),"status":""]}
     var body:some View{SysPage(api:api,title:"执行记录",route:"cronjobs/search/records",filters:filters,generation:gen){r in NavigationLink{
         List{SysFacts(obj:r,keys:[("status","状态"),("startTime","时间"),("message","消息"),("records","记录"),("interval","耗时"),("file","文件"),("targetPath","目标")])
@@ -50,14 +57,32 @@ private struct SysCronRecords:View{
 }
 private struct SysRecordText:View{
     let api:PanelAPI,id:Int
-    @State var result:String?,err:String?,gen=0
+    @State var result:String?
+    @State var err:String?
+    @State var gen=0
     var body:some View{List{if let err{SysNotice(message:err){gen+=1}};if let result{Text(result.isEmpty ? "没有日志内容":result).font(.footnote.monospaced()).textSelection(.enabled)}else if err==nil{ProgressView()}}.navigationTitle("执行日志").task(id:gen){do{guard let s=try await sysPath("POST","cronjobs/records/log",api,["id":id]) as? String else{throw SysError.shape};result=s;err=nil}catch{if !Task.isCancelled{err=error.localizedDescription}}}}
 }
 private struct SysCronForm:View {
     let api:PanelAPI;let original:SysObject;let changed:()->Void
     @Environment(\.dismiss) var dismiss
-    @State var d:[String:String]=[:],type="shell",accounts:[SysObject]=[],scripts:[SysObject]=[],accountError:String?,scriptError:String?,fetchCounter=0
-    @State var selected=Set<Int>(),download=0,seeded=false,pending:SysConfirmation?,dir=true,ignore=false,withImages=false,websiteLogs=false,inContainer=false,schedule="每天",customExecutor=false
+    @State var d:[String:String]=[:]
+    @State var type="shell"
+    @State var accounts:[SysObject]=[]
+    @State var scripts:[SysObject]=[]
+    @State var accountError:String?
+    @State var scriptError:String?
+    @State var fetchCounter=0
+    @State var selected=Set<Int>()
+    @State var download=0
+    @State var seeded=false
+    @State var pending:SysConfirmation?
+    @State var dir=true
+    @State var ignore=false
+    @State var withImages=false
+    @State var websiteLogs=false
+    @State var inContainer=false
+    @State var schedule="每天"
+    @State var customExecutor=false
     let periods=SysSchedule.modes
     func b(_ k:String)->Binding<String>{Binding(get:{d[k,default:""]},set:{d[k]=$0})}
     func input(_ key:String,_ label:String,_ options:[String]=[],secret:Bool=false,multiline:Bool=false)->some View{SysInput(f:.init(key,label,options,secret:secret,multiline:multiline),value:b(key))}

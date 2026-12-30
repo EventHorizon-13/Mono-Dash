@@ -175,7 +175,9 @@ struct OpTemplateList: View {
 }
 struct OpTemplateImport: View {
   let api: PanelAPI
-  @State private var pick = false, templates = [OpMap](), err = ""
+  @State private var pick = false
+  @State private var templates = [OpMap]()
+  @State private var err = ""
   var body: some View {
     List {
       Button("选择 JSON 文件") { pick = true }

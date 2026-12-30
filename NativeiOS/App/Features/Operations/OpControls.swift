@@ -48,8 +48,12 @@ struct OpForm: View {
   let load: (() async throws -> OpMap)?
   let send: OpSend
   @State private var values: OpMap
-  @State private var busy = false, ready = false, ask = false, submitted = false
-  @State private var error = "", result = ""
+  @State private var busy = false
+  @State private var ready = false
+  @State private var ask = false
+  @State private var submitted = false
+  @State private var error = ""
+  @State private var result = ""
   @State private var receipt: OpJobReceipt?
   init(
     _ title: String, fields: [OpField] = [], initial: OpMap = [:], summary: String = "",
@@ -337,7 +341,8 @@ struct OpAction: View {
 struct OpReader<Content: View>: View {
   let title: String, load: OpLoad
   let display: (Any) -> Content
-  @State private var data: Any?, error: String?
+  @State private var data: Any?
+  @State private var error: String?
   init(_ title: String, load: @escaping OpLoad, @ViewBuilder display: @escaping (Any) -> Content) {
     self.title = title
     self.load = load
@@ -371,14 +376,22 @@ struct OpRecords<Detail: View, Tools: View>: View {
   let refreshInterval: Int?
   let stableIdentity: ((OpMap) -> String)?
   @Environment(\.scenePhase) private var scenePhase
-  @State private var selecting = false, selected = Set<Int>(), visible = false
+  @State private var selecting = false
+  @State private var selected = Set<Int>()
+  @State private var visible = false
   @State private var gate = OpRecordRefreshGate()
   @State private var activeFetch: Task<Any, Error>?
   @State private var pollNotice = ""
   let title: String, load: (Int, String) async throws -> Any, label: (OpMap) -> String,
     subtitle: (OpMap) -> String, detail: (OpMap) -> Detail, tools: () -> Tools
-  @State private var page = 1, search = "", applied = "", rows: [OpMap] = [], total = 0, err = "",
-    busy = true, notices: [String] = []
+  @State private var page = 1
+  @State private var search = ""
+  @State private var applied = ""
+  @State private var rows: [OpMap] = []
+  @State private var total = 0
+  @State private var err = ""
+  @State private var busy = true
+  @State private var notices: [String] = []
   init(
     _ title: String, load: @escaping (Int, String) async throws -> Any,
     label: @escaping (OpMap) -> String, subtitle: @escaping (OpMap) -> String = { _ in "" },

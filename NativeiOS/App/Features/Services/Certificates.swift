@@ -82,7 +82,12 @@ struct SSLUpload:View{
 struct SSLImportFiles:View{
     let api:PanelAPI
     var replacing:Int?=nil
-    @State private var cert="",key="",select="cert",show=false,note="",err:String?
+    @State private var cert=""
+    @State private var key=""
+    @State private var select="cert"
+    @State private var show=false
+    @State private var note=""
+    @State private var err:String?
     @Environment(\.dismiss) private var dismiss
     var body:some View{Form{Button(cert.isEmpty ? "选择证书 PEM 文件":"重新选择证书"){select="cert";show=true};Button(key.isEmpty ? "选择对应私钥文件":"重新选择私钥"){select="key";show=true};TextField("备注",text:$note);if let err{Text(err).foregroundStyle(.red)}
         SvcAction("导入到当前面板",detail:"所选证书和私钥将传输到已连接的服务器。"){guard cert.contains("-----BEGIN CERTIFICATE-----"),key.contains("PRIVATE KEY-----") else{throw SvcProblem("请选择有效的 PEM 证书和私钥文件。")};try await upload();cert="";key="";dismiss()}
@@ -110,7 +115,11 @@ struct SSLArchiveDoc:FileDocument{
 struct SSLSaveArchive:View{
     let api:PanelAPI,id:Int,ca:Bool
 
-    @State private var document:SSLArchiveDoc?,exporting=false,confirm=false,busy=false,error:String?
+    @State private var document:SSLArchiveDoc?
+    @State private var exporting=false
+    @State private var confirm=false
+    @State private var busy=false
+    @State private var error:String?
     var body:some View {
         Button{confirm=true}label:{if busy{ProgressView("准备证书包")}else{Label("导出证书文件",systemImage:"square.and.arrow.up")}}.disabled(busy)
         .confirmationDialog("导出证书文件",isPresented:$confirm){Button("导出"){Task{await export()}};Button("取消",role:.cancel){}}message:{Text("导出包可能含私钥。请只存放在您信任的位置。")}

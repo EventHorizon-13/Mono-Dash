@@ -5,7 +5,13 @@ struct SysTargetChoice:Identifiable {let id:String,label:String}
 struct SysTargetList:View{
     let api:PanelAPI;let title:String;let kind:String;var dbType="mysql";var multiple=true;var allowAll=false
     @Binding var ids:String
-    @State private var options:[SysTargetChoice]=[],err:String?,busy=false,query="",gen=0,page=1,more=false
+    @State private var options:[SysTargetChoice]=[]
+    @State private var err:String?
+    @State private var busy=false
+    @State private var query=""
+    @State private var gen=0
+    @State private var page=1
+    @State private var more=false
     private var chosen:[String]{ids.split(separator:",").map{String($0).trimmingCharacters(in:.whitespacesAndNewlines)}.filter{!$0.isEmpty}}
     private var shown:[SysTargetChoice]{options.filter{query.isEmpty || $0.label.localizedCaseInsensitiveContains(query) || $0.id.localizedCaseInsensitiveContains(query)}}
     var body:some View{List{

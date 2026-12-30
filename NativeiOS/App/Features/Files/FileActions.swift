@@ -20,7 +20,10 @@ struct FileActionScreen: View {
     @State private var users=[String]()
     @State private var groups=[String]()
     @State private var share:URL?
-    @State private var sharingEdit=true,protectedShare=false,knownSecret=true,removeUnknownPassword=false
+    @State private var sharingEdit=true
+    @State private var protectedShare=false
+    @State private var knownSecret=true
+    @State private var removeUnknownPassword=false
     @State private var expiryDescription=""
     @State private var revokeShare=false
     @State private var collisionPolicy="stop"
@@ -36,7 +39,8 @@ struct FileActionScreen: View {
     @State private var findRequest=0
     @State private var readOnly=false
     @State private var codeLanguage=CodeHighlightMode.automatic
-    @State private var undoRequest=0,redoRequest=0
+    @State private var undoRequest=0
+    @State private var redoRequest=0
     @AppStorage("mono.editor.fontSize") private var editorFontSize:Double=14
     @AppStorage("mono.editor.lineNumbers") private var editorLineNumbers=true
     private let formats=["zip","gz","bz2","tar.bz2","tar","tgz","tar.gz","xz","tar.xz","rar","7z"]

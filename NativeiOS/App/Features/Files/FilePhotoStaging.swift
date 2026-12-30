@@ -43,7 +43,9 @@ enum FilePhotoStaging {
 struct FileUploadConfirm:View {
     let draft:FileUploadDraft,onStart:(Bool)->Void
     @Environment(\.dismiss) private var dismiss
-    @State private var overwrite=false,submitted=false,confirm=false
+    @State private var overwrite=false
+    @State private var submitted=false
+    @State private var confirm=false
     var body:some View {
         NavigationStack {
             List {

@@ -32,7 +32,11 @@ struct PanelHome:View {
 }
 private struct SysSettings:View {
     let api:PanelAPI;let security:Bool
-    @State var values:SysObject=[:],agent:SysObject=[:],fail:String?,gen=0,pending:SysConfirmation?
+    @State var values:SysObject=[:]
+    @State var agent:SysObject=[:]
+    @State var fail:String?
+    @State var gen=0
+    @State var pending:SysConfirmation?
     var specs:[SysFieldSpec]{
         security ? [.init("ServerPort","面板端口"),.init("BindAddress","绑定地址"),.init("SecurityEntrance","安全入口"),.init("AllowIPs","授权 IP",multiline:true),.init("BindDomain","绑定域名"),.init("ExpirationDays","密码过期天数"),.init("ComplexityVerification","密码复杂度",["Enable","Disable"]),.init("NoAuthSetting","未登录响应",["200","400","401","403","404","408","416","444","500"])] :
         [.init("systemIP","默认访问地址"),.init("Theme","面板外观",["light","dark","auto"]),.init("Language","面板语言",["zh","en","ja","ms","pt-BR","zh-Hant"]),.init("MenuTabs","菜单标签",["Enable","Disable"]),.init("SessionTimeout","会话超时（秒）"),.init("DeveloperMode","开发者模式",["Enable","Disable"])]
@@ -97,7 +101,8 @@ private struct SysSettings:View {
 private struct SysSettingEdit:View {
     let api:PanelAPI,spec:SysFieldSpec,original:String,security:Bool;let finished:()->Void
     @Environment(\.dismiss) private var dismiss
-    @State var value="",pending:SysConfirmation?
+    @State var value=""
+    @State var pending:SysConfirmation?
     var body:some View{Form{Section{SysInput(f:spec,value:$value)} footer:{if security{Text("修改访问设置可能断开本机与面板的连接。")}}
         Button("保存"){pending=SysConfirmation(title:"保存\(spec.title)？",details:security ? "请确认仍有可用的面板管理方式。":"仅更改这台服务器的设置。",destructive:security){
             if spec.id=="ServerPort",!(Int(value).map{(1...65535).contains($0)} ?? false){throw SysError.invalid("端口应为 1–65535。")}
@@ -109,7 +114,11 @@ private struct SysSettingEdit:View {
 }
 private struct SysMemo:View {
     let api:PanelAPI
-    @State var value="",initial:String?,err:String?,gen=0,pending:SysConfirmation?
+    @State var value=""
+    @State var initial:String?
+    @State var err:String?
+    @State var gen=0
+    @State var pending:SysConfirmation?
     @Environment(\.dismiss) var dismiss
     var body:some View{Form{if let err{SysNotice(message:err){gen+=1}};if initial != nil{
         TextEditor(text:$value).frame(minHeight:180).accessibilityLabel("面板备忘录")
@@ -119,7 +128,8 @@ private struct SysMemo:View {
     }else if err==nil{ProgressView()}}.navigationTitle("备忘录").sysActions($pending).task(id:gen){do{guard let s=try await sysPath("GET","core/settings/memo",api) as? String else{throw SysError.shape}; value=s;initial=s;err=nil}catch{if !Task.isCancelled{err=error.localizedDescription}}}}
 }
 private struct SysAlerts:View {
-    let api:PanelAPI;@State var gen=0,pending:SysConfirmation?
+    let api:PanelAPI;@State var gen=0
+    @State var pending:SysConfirmation?
     var body:some View{List{
         NavigationLink("告警规则"){SysPage(api:api,title:"告警规则",route:"alert/search",filters:["orderBy":"created_at","type":"","method":"","status":""],generation:gen){r in NavigationLink{SysAlertRule(api:api,record:r,changed:{gen+=1})}label:{SysListLabel(title:sysText(r["title"],sysText(r["type"])),detail:sysText(r["status"]))}}}
         NavigationLink("告警日志"){SysPage(api:api,title:"告警日志",route:"alert/logs/search",filters:["status":""],generation:gen){r in VStack(alignment:.leading){Text(sysText(r["message"]));HStack{Text(sysText(r["status"])).foregroundStyle(["PushSuccess","Success"].contains(sysText(r["status"])) ? Color.green:Color.secondary);Text(sysText(r["createdAt"])).foregroundStyle(.secondary)}.font(.caption)}}
@@ -147,7 +157,9 @@ private struct SysAlertRule:View {
 
 private struct SysAlertNotifications:View {
     let api:PanelAPI
-    @State var rules:SysObject?,err:String?,gen=0
+    @State var rules:SysObject?
+    @State var err:String?
+    @State var gen=0
     let channels=[("邮件通知（SMTP）","envelope"),("企业微信","message"),("钉钉","bell"),("飞书","paperplane"),("Bark","bell.badge")]
     var body:some View{List{
         Section{ForEach(channels.indices,id:\.self){i in Label(channels[i].0,systemImage:channels[i].1)}} header:{Text("通知方式")} footer:{Text("与上游移动客户端一致，这些通道的编辑和测试须在 1Panel 网页面板进行。")}
