@@ -60,30 +60,45 @@ struct ContainersHome: View {
 }
 struct OpContainerList: View {
   let api: PanelAPI
-  @State private var state = "all", hideApps = false
+  @State private var state = "all", hideApps = false, sort = "default"
   var body: some View {
     OpRecords(
       "容器列表",
       load: { page, q in
-        try await opDocker(
-          api, "search",
-          [
-            "page": page, "pageSize": 30, "name": q, "state": state, "filters": "",
-            "orderBy": "createdAt", "order": "null", "excludeAppStore": hideApps,
-          ])
+        async let containers = opDocker(api, "search", [
+          "page": page, "pageSize": 30, "name": q, "state": state, "filters": "",
+          "orderBy": "createdAt", "order": "null", "excludeAppStore": hideApps,
+        ])
+        async let metrics = opGet(api, "containers/list/stats")
+        let result = try await containers
+        // Stats can fail independently; still show real containers, never invent metrics.
+        let stats = try? await metrics
+        return try OpContainerData.annotate(result, stats: stats, sort: sort)
       }, label: { opText($0, "name") },
-      subtitle: { opText($0, "state") + " · " + opText($0, "imageName") },
+      subtitle: { r in
+        let stats = opMap(r["__stats"])
+        let metrics = stats.isEmpty ? "" : " · CPU " + opText(stats, "cpuPercent", "—") + "% · " + opBytes(stats["memoryUsage"])
+        return opText(r, "state") + " · " + opText(r, "imageName") + metrics
+      },
       tools: {
         Section {
           Picker("状态", selection: $state) {
             ForEach(
-              ["all", "running", "exited", "paused", "restarting", "created", "dead"], id: \.self
+              ["all", "running", "exited", "paused", "restarting", "created", "removing", "dead"], id: \.self
             ) { Text($0).tag($0) }
           }
           Toggle("隐藏应用商店容器", isOn: $hideApps)
+          Picker("当前页排序", selection: $sort) {
+            Text("默认").tag("default")
+            Text("CPU 使用率").tag("cpuPercent")
+            Text("内存用量").tag("memoryUsage")
+          }
+          OpAction("清理已停止的容器", "删除不再运行的容器，请先确认不需要这些容器。") {
+            try await opJob(api, "containers/prune", ["pruneType": "container", "withTagAll": false])
+          }
         }
       }
-    ) { r in OpContainerDetail(api: api, r: r) }.id(state + String(hideApps))
+    ) { r in OpContainerDetail(api: api, r: r) }.id(state + String(hideApps) + sort)
   }
 }
 struct OpContainerDetail: View {
@@ -127,7 +142,8 @@ struct OpContainerDetail: View {
             fields: [OpField("image", "镜像", .text, true), OpField("forcePull", "强制拉取", .toggle)],
             initial: ["image": opText(r, "imageName")], summary: name
           ) { v in
-            try await opJob(api, "containers/upgrade", v.merging(["names": [name]]) { _, n in n })
+            _ = try await opDocker(api, "list/byimage", ["name": opText(v, "image")])
+            return try await opJob(api, "containers/upgrade", v.merging(["names": [name]]) { _, n in n })
           }
         }
         NavigationLink("提交为镜像") {
@@ -152,9 +168,10 @@ struct OpContainerDetail: View {
     }.navigationTitle(name)
   }
   var actions: [(String, String)] {
-    switch state {
+    switch state.lowercased() {
     case "running": return [("pause", "暂停"), ("restart", "重启"), ("stop", "停止"), ("kill", "强制停止")]
-    case "paused": return [("unpause", "继续运行")]
+    case "paused": return [("unpause", "继续运行"), ("restart", "重启"), ("kill", "强制停止")]
+    case "removing", "restarting": return []
     default: return [("start", "启动"), ("remove", "移除")]
     }
   }
@@ -258,19 +275,21 @@ struct OpContainerEdit: View {
 }
 struct OpDockerLog: View {
   let api: PanelAPI, name: String, composePath: String?
-  @State private var tail = "200", since = "", stamp = false, follow = false, lines: [String] = [],
+  @State private var tail = "200", since = "all", stamp = false, follow = false, lines: [String] = [],
     error = "", generation = 0
   var body: some View {
     List {
       Section {
         Picker("最近行数", selection: $tail) {
+          Text("全部（仅显示末尾 1000 行）").tag("all")
           ForEach(["100", "200", "500", "1000"], id: \.self) { Text($0).tag($0) }
         }
         Picker("时间", selection: $since) {
-          Text("全部").tag("")
+          Text("全部").tag("all")
           Text("十分钟").tag("10m")
           Text("一小时").tag("1h")
-          Text("一天").tag("24h")
+          Text("四小时").tag("4h")
+          Text("一天").tag("1d")
         }
         Toggle("显示时间", isOn: $stamp)
         Toggle("实时跟随", isOn: $follow)
@@ -279,6 +298,11 @@ struct OpDockerLog: View {
       Section {
         Text(lines.joined(separator: "\n")).font(.system(.caption, design: .monospaced))
           .textSelection(.enabled)
+        if !lines.isEmpty {
+          ShareLink(item: lines.joined(separator: "\n")) {
+            Label("分享当前日志", systemImage: "square.and.arrow.up")
+          }
+        }
       } header: {
         Text("日志 · \(name)")
       }

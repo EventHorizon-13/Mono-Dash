@@ -238,6 +238,16 @@ struct OpImages: View {
               ]
             ) { d in try await opJob(api, "containers/image/build", d) }
           }
+          OpAction("清理构建缓存", "清理全部未使用的构建缓存。") {
+            try await opJob(api, "containers/prune", ["pruneType": "buildcache", "withTagAll": true])
+          }
+          NavigationLink("清理镜像") {
+            OpForm("清理镜像", fields: [.init("withTagAll", "包括有标签但未被容器使用的镜像", .toggle)],
+              summary: "默认仅清理悬空镜像。打开上方开关会扩大清理范围，请确认不需要这些镜像。"
+            ) { v in
+              try await opJob(api, "containers/prune", ["pruneType": "image", "withTagAll": opBool(v, "withTagAll")])
+            }
+          }
           NavigationLink("导入归档") {
             OpForm("导入归档", fields: [.init("paths", "服务器上的归档路径（每行一项）", .lines, true)]) { d in
               try await opJob(api, "containers/image/load", d)
@@ -266,9 +276,7 @@ struct OpImageDetail: View {
       }
       if !tags.filter({ !$0.isEmpty && $0 != "<none>" }).isEmpty {
         OpAction("更新镜像标签", tags.joined(separator: ", ")) {
-          try await opJob(
-            api, "containers/image/pull",
-            ["repoID": 0, "imageName": tags.filter { !$0.isEmpty && $0 != "<none>" }])
+          try await opPullImages(api, repo: 0, names: tags.filter { !$0.isEmpty && $0 != "<none>" })
         }
       }
       NavigationLink("推送到仓库") { OpImageTransfer(api: api, push: name) }
@@ -296,6 +304,21 @@ struct OpImageDetail: View {
     }.navigationTitle(name)
   }
 }
+private func opPullImages(_ api: PanelAPI, repo: Int, names: [String]) async throws -> Any {
+  try opNeed((1...100).contains(names.count), "请填写 1–100 个镜像名称。")
+  let id = opTid()
+  var request: OpMap = ["repoID": repo, "imageName": names, "taskID": id]
+  do { _ = try await opDocker(api, "image/pull", request) }
+  catch let PanelAPIError.business(code, msg)
+    where code == 400 && msg.contains("unmarshal array into Go struct field ImagePull.imageName of type string")
+  {
+    // Older server rejects arrays before any pull. Never silently drop requested names.
+    try opNeed(names.count == 1, "旧版面板仅支持单个镜像拉取，请逐项提交。")
+    request["imageName"] = names[0]
+    _ = try await opDocker(api, "image/pull", request)
+  }
+  return OpJobReceipt(api: api, id: id)
+}
 struct OpImageTransfer: View {
   let api: PanelAPI, push: String?
   @State private var repo = 0
@@ -315,20 +338,8 @@ struct OpImageTransfer: View {
               ["repoID": repo, "tagName": push, "name": opText(v, "name")])
           }
         } else {
-          OpForm("拉取镜像", fields: [.init("image", "镜像名称及标签", .text, true)]) { v in
-            let n = opText(v, "image")
-            let id = opTid()
-            var d: OpMap = ["repoID": repo, "imageName": [n], "taskID": id]
-            do { _ = try await opDocker(api, "image/pull", d) } catch let PanelAPIError.business(
-              code, msg)
-              where code == 400
-              && msg.contains(
-                "unmarshal array into Go struct field ImagePull.imageName of type string")
-            {
-              d["imageName"] = n
-              _ = try await opDocker(api, "image/pull", d)
-            }
-            return OpJobReceipt(api: api, id: id)
+          OpForm("拉取镜像", fields: [.init("images", "镜像名称及标签（每行一项）", .lines, true)]) { v in
+            try await opPullImages(api, repo: repo, names: opLines(v, "images"))
           }
         }
       }.disabled(push != nil && repo == 0)
@@ -350,12 +361,15 @@ struct OpRepos: View {
             ("name", "名称"), ("downloadUrl", "地址"), ("protocol", "协议"), ("status", "状态"),
             ("message", "说明"),
           ])
-        NavigationLink("编辑仓库") { edit(r) }
-        OpAction("检查连接", opText(r, "name")) {
-          try await opDocker(api, "repo/status", ["id": opNumber(r, "id")])
-        }
-        OpAction("删除仓库", opText(r, "name")) {
-          try await opDocker(api, "repo/del", ["id": opNumber(r, "id")])
+        if opNumber(r, "id") != 1 {
+          NavigationLink("编辑仓库") { edit(r) }
+          OpAction("检查连接", opText(r, "name")) {
+            try await opDocker(api, "repo/status", ["id": opNumber(r, "id")])
+          }
+
+          OpAction("删除仓库", opText(r, "name")) {
+            try await opDocker(api, "repo/del", ["id": opNumber(r, "id")])
+          }
         }
       }.navigationTitle(opText(r, "name"))
     }
@@ -372,6 +386,10 @@ struct OpRepos: View {
     ) { v in
       var d = v
       if opBool(d, "auth") {
+        let previous = opText(r ?? [:], "password")
+        if opText(d, "password").isEmpty && !previous.isEmpty && previous != "<UN-SET>" {
+          d["password"] = previous
+        }
         try opNeed(
           !opText(d, "username").isEmpty && !opText(d, "password").isEmpty, "请输入仓库的用户名和密码。")
       }
@@ -508,6 +526,9 @@ struct OpEngine: View {
           ForEach(
             [("iptables", "iptables", "iptables"), ("实时恢复", "liveRestore", "LiveRestore")], id: \.0
           ) { a in
+            if a.2 == "LiveRestore" && opBool(d, "isSwarm") {
+              LabeledContent(a.0, value: "Swarm 模式不可用")
+            } else {
             OpAction((opBool(d, a.1) ? "禁用" : "启用") + a.0, "Docker 引擎配置将被更新。") {
               let on = !opBool(d, a.1)
               return try await opDocker(
@@ -516,6 +537,7 @@ struct OpEngine: View {
                   "key": a.2,
                   "value": a.2 == "LiveRestore" ? (on ? "enable" : "disable") : String(on),
                 ])
+            }
             }
           }
           NavigationLink("日志轮换") {
@@ -537,6 +559,17 @@ struct OpEngine: View {
             ) { v in try await opDocker(api, "ipv6option/update", v) }
           }
         }
+      }
+      NavigationLink("Docker Sock 路径") {
+        OpForm("修改 Docker Sock 路径", fields: [.init("value", "Socket 路径", .text, true)],
+          summary: "填入此服务器上实际存在的 Docker Socket 路径。",
+          load: {
+            let settings = opMap(try await opPost(api, "settings/search", [:]))
+            try opNeed(settings["dockerSockPath"] != nil, "面板未返回 Docker Socket 路径。")
+            return ["value": opText(settings, "dockerSockPath")]
+          }) { v in
+            try await opPost(api, "settings/update", ["key": "DockerSockPath", "value": opText(v, "value")])
+          }
       }
       NavigationLink("编辑 daemon.json") {
         OpForm(

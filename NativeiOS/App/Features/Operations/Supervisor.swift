@@ -46,7 +46,7 @@ struct SupervisorHome: View {
       let s = rr["config"] as? OpMap ?? rr
       let installed = opBool(s, "isExist")
       let ctl = opBool(s, "ctlExist")
-      let needsInit = opBool(s, "init")
+      let needsInit = s["init"] == nil || opBool(s, "init")
       Section("服务") {
         LabeledContent("已安装", value: installed ? "是" : "否")
         OpFacts(
@@ -56,7 +56,7 @@ struct SupervisorHome: View {
             ("includeDir", "导入目录"), ("logPath", "日志路径"), ("msg", "状态消息"),
           ])
       }
-      if installed && ctl && needsInit {
+      if installed && ctl {
         NavigationLink("初始化") {
           OpForm(
             "初始化 Supervisor",
@@ -69,8 +69,12 @@ struct SupervisorHome: View {
           ) { v in try await sup.post("init", v.merging(["type": "supervisord"]) { _, n in n }) }
         }
       }
+      if installed && !ctl {
+        Text("未找到 supervisorctl，请先完成服务器安装与配置。").foregroundStyle(.secondary)
+      }
       if installed && ctl && !needsInit {
         Section("管理") {
+          NavigationLink("主日志") { OpSupervisorLog(api: api, name: "supervisor", file: nil) }
           NavigationLink("托管进程") { OpSupervisorProcesses(api: api) }
           NavigationLink("主配置文件") {
             OpForm(
@@ -135,13 +139,7 @@ struct OpSupervisorProcesses: View {
         }
         Section("文件") {
           ForEach(["out.log", "err.log"], id: \.self) { file in
-            NavigationLink(file) {
-              OpReader(file, load: { try await sup.file(name, file, "get") }) { x in
-                Text(opString(x)).font(.system(.footnote, design: .monospaced)).textSelection(
-                  .enabled)
-                OpAction("清空日志", name + " · " + file) { try await sup.file(name, file, "clear") }
-              }
-            }
+            NavigationLink(file) { OpSupervisorLog(api: api, name: name, file: file) }
           }
           NavigationLink("编辑配置文件") {
             OpForm(
@@ -155,6 +153,10 @@ struct OpSupervisorProcesses: View {
           }
         }
         Section("操作") {
+          let directory = opText(r, "dir")
+          if directory.hasPrefix("/") {
+            NavigationLink("工作目录") { FilesHome(api: api, initialPath: directory) }
+          }
           NavigationLink("编辑进程") { OpProcessForm(api: api, r: r) }
           ForEach([("启动", "start"), ("停止", "stop"), ("重启", "restart"), ("删除", "delete")], id: \.0) {
             a in
@@ -192,5 +194,59 @@ struct OpProcessForm: View {
       d["operate"] = r == nil ? "create" : "update"
       return try await OpSup(api: api).post("supervisor/process", d)
     }
+  }
+}
+
+struct OpSupervisorLog: View {
+  let api: PanelAPI, name: String, file: String?
+  @State private var tail = 500, follow = false, error = "", lines = "", busy = true, generation = 0
+  @Environment(\.scenePhase) private var scene
+
+  var body: some View {
+    List {
+      Picker("最近行数", selection: $tail) {
+        ForEach([100, 500, 1000], id: \.self) { Text(String($0)).tag($0) }
+      }
+      Toggle("自动刷新", isOn: $follow)
+      if busy { ProgressView() }
+      if !error.isEmpty { Text(error).foregroundStyle(.red) }
+      if !lines.isEmpty {
+        Text(lines).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+        ShareLink(item: lines) { Label("分享这段日志", systemImage: "square.and.arrow.up") }
+      }
+      if let file {
+        OpAction("清空日志", name + " · " + file) {
+          try await OpSup(api: api).file(name, file, "clear")
+        }
+      }
+    }.navigationTitle(file ?? "Supervisor 主日志").toolbar {
+      Button("刷新", systemImage: "arrow.clockwise") { generation += 1 }
+    }.task(id: "\(tail):\(follow):\(generation):\(scene == .active)") {
+      guard scene == .active else { return }
+      await run()
+    }
+  }
+  @MainActor private func run() async {
+    busy = true
+    repeat {
+      do {
+        let type = file == nil ? "supervisord" : "supervisor"
+        let readName = file.map { name + "." + $0 } ?? "supervisor"
+        let payload: OpMap = ["type": type, "name": readName, "page": 1, "pageSize": tail, "latest": true, "taskID": ""]
+        let query = ["operateNode": "local"]
+        let value: Any
+        do { value = try await api.request("POST", "/api/v2/files/read/" + type, body: payload, query: query) }
+        catch let e as PanelAPIError where e.status == 404 || e.status == 405 {
+          value = try await api.request("POST", "/api/v2/files/read", body: payload, query: query)
+        }
+        try Task.checkCancellation()
+        guard let log = value as? OpMap, log["lines"] != nil else { throw OpError("无法识别日志格式。") }
+        lines = opLines(log, "lines").joined(separator: "\n")
+        error = ""
+      } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+      busy = false
+      if !follow { break }
+      do { try await Task.sleep(for: .seconds(3)) } catch { break }
+    } while !Task.isCancelled
   }
 }

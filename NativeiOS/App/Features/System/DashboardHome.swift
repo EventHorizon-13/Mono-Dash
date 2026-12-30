@@ -7,6 +7,7 @@ struct SysSample:Identifiable {
 }
 struct DashboardHome:View {
     let api:PanelAPI
+    var isActive=true
     @Environment(\.scenePhase) private var phase
     @State private var base:SysObject=[:], current:SysObject=[:]
     @State private var history:[SysSample]=[], prev:SysObject=[:], stamp:Date?, prevStamp:Date?

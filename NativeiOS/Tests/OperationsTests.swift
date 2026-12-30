@@ -78,6 +78,19 @@ final class OperationsTests: XCTestCase {
     XCTAssertEqual(paths, ["/api/v2/hosts/firewall/settings", "/api/v2/hosts/firewall/batch"])
     XCTAssertEqual(opLegacy(["address": "Anywhere"], "port", "remove")["address"] as? String, "")
   }
+  func testUnifiedTaskRequiresQueuedID() async throws {
+    let f = OpFirewall(api: api())
+    var paths = [String]()
+    OperationsURLFixture.reply = { r in
+      paths.append(r.url!.path)
+      return (200, ["code": 200, "data": [:]])
+    }
+    do {
+      _ = try await f.verified(true, "rules", ["items": []])
+      XCTFail("must not report accepted without queued ID")
+    } catch is OpError {}
+    XCTAssertEqual(paths, ["/api/v2/hosts/firewall/settings", "/api/v2/hosts/firewall/rules"])
+  }
   func testJobLogCompatibilityFallsBackOnlyOnMissingPath() async throws {
     let api = api()
     var paths = [String]()

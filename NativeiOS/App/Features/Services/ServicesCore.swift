@@ -70,9 +70,9 @@ struct SvcEditor: View {
         case .toggle: Toggle(f.title,isOn:Binding(get:{b.wrappedValue=="true"},set:{b.wrappedValue=$0 ? "true":"false"}))
         case .choice(let a): Picker(f.title,selection:b){ ForEach(a,id:\.self){ Text($0).tag($0) } }
         case .choices(let a): Picker(f.title,selection:b){ ForEach(a.indices,id:\.self){ Text(a[$0].0).tag(a[$0].1) } }
-        case .longText: Section(f.title){ TextEditor(text:b).font(.system(.body,design:.monospaced)).frame(minHeight:96) }
-        case .secret: SecureField(f.title,text:b).textInputAutocapitalization(.never).autocorrectionDisabled()
-        default: VStack(alignment:.leading){ Text(f.title).font(.caption).foregroundStyle(.secondary); TextField(f.title,text:b).keyboardType(numberKind(f) ? .numbersAndPunctuation:.default).autocorrectionDisabled().textInputAutocapitalization(.never) }
+        case .longText: Section(f.title){ TextEditor(text:b).font(.system(.body,design:.monospaced)).frame(minHeight:96).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("svc.field."+f.id) }
+        case .secret: SecureField(f.title,text:b).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("svc.field."+f.id)
+        default: VStack(alignment:.leading){ Text(f.title).font(.caption).foregroundStyle(.secondary); TextField(f.title,text:b).keyboardType(numberKind(f) ? .numbersAndPunctuation:.default).autocorrectionDisabled().textInputAutocapitalization(.never).accessibilityIdentifier("svc.field."+f.id) }
         }
     }
     private func numberKind(_ f:SvcField)->Bool{if case .number=f.kind{return true};return false}
@@ -87,8 +87,8 @@ struct SvcEditor: View {
     var body:some View {
         Form { ForEach(fields){f in if f.visibleWhen==nil || values[f.visibleWhen ?? ""]=="true"{control(f)} }
             if let error { Text(error).foregroundStyle(.red) }
-            Button { do{_=try encoded();confirmOpen=true}catch{self.error=error.localizedDescription} } label:{if busy {ProgressView()}else{ Text("提交") }}.disabled(busy)
-        }.navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+            Button { do{_=try encoded();confirmOpen=true}catch{self.error=error.localizedDescription} } label:{if busy {ProgressView()}else{ Text("提交") }}.disabled(busy).accessibilityIdentifier("svc.editor.submit")
+        }.navigationTitle(title).navigationBarTitleDisplayMode(.inline).scrollDismissesKeyboard(.interactively)
         .confirmationDialog(title,isPresented:$confirmOpen,titleVisibility:.visible){Button("确认提交"){Task{busy=true;defer{busy=false};do{try await save(try encoded());if dismissAfterSave{dismiss()}}catch{self.error=error.localizedDescription}}};Button("取消",role:.cancel){}}message:{Text(confirm)}
     }
 }

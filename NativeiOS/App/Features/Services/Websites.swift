@@ -78,7 +78,7 @@ struct WebsiteDetail:View{
         List{
             Section{SvcFacts(r,[("primaryDomain","主域名"),("alias","标识"),("status","状态"),("type","类型"),("protocol","协议"),("remark","备注"),("siteDir","运行目录")]);NavigationLink("基本属性"){WebsiteProperties(api:api,id:id,r:r)}}
             if let path=r["sitePath"] as? String,path.hasPrefix("/"){NavigationLink("打开网站目录"){FilesHome(api:api,initialPath:path)}}
-            Section("访问"){NavigationLink("域名与端口"){SiteDomains(api:api,id:id)};NavigationLink("HTTPS"){SiteHTTPS(api:api,id:id)};NavigationLink("目录与权限"){SiteDirectory(api:api,id:id,current:SvcValues.text(r["siteDir"]))};NavigationLink("默认文档"){SiteIndex(api:api,id:id)};NavigationLink("反向代理"){SiteRules(api:api,id:id,proxy:true)};NavigationLink("重定向"){SiteRules(api:api,id:id,proxy:false)};NavigationLink("伪静态"){SiteRewrite(api:api,id:id)}}
+            Section("访问"){NavigationLink("域名与端口"){SiteDomains(api:api,id:id)}.accessibilityIdentifier("website.domains");NavigationLink("HTTPS"){SiteHTTPS(api:api,id:id)};NavigationLink("目录与权限"){SiteDirectory(api:api,id:id,current:SvcValues.text(r["siteDir"]))};NavigationLink("默认文档"){SiteIndex(api:api,id:id)};NavigationLink("反向代理"){SiteRules(api:api,id:id,proxy:true)};NavigationLink("重定向"){SiteRules(api:api,id:id,proxy:false)};NavigationLink("伪静态"){SiteRewrite(api:api,id:id)}}
             Section("安全与配置"){NavigationLink("访问控制"){SiteAuth(api:api,id:id)};NavigationLink("跨域访问"){SiteOptions(api:api,id:id,kind:"cors")};NavigationLink("真实 IP"){SiteOptions(api:api,id:id,kind:"realip")};NavigationLink("防盗链"){SiteOptions(api:api,id:id,kind:"leech")};NavigationLink("流量限制"){SiteLimits(api:api,id:id)};NavigationLink("OpenResty 配置文件"){SiteConfig(api:api,id:id)};NavigationLink("关联资源"){WebsiteResources(api:api,id:id,siteType:SvcValues.text(r["type"]))}}
             Section("日志"){ForEach(["access.log","error.log"],id:\.self){n in NavigationLink(n){SiteLogs(api:api,id:id,file:n)}}}
         }.navigationTitle(SvcValues.first(r,["primaryDomain","alias"]))
@@ -95,7 +95,7 @@ struct SiteDomains:View{
             SvcAction(r["ssl"] as? Bool==true ? "关闭 HTTPS":"启用 HTTPS",detail:title){_=try await api.request("POST",WebWire.base+"/domains/update",body:["id":SvcValues.int(r["id"]),"ssl":!(r["ssl"] as? Bool ?? false)])}
             SvcAction("删除域名",detail:title,destructive:true){_=try await api.request("POST",WebWire.base+"/domains/del",body:["id":SvcValues.int(r["id"])])}
         }.navigationTitle(title)}label:{SvcRow(r,headline:["domain"],sub:["port"])}}
-            NavigationLink("添加域名"){SvcEditor("添加域名",[SvcField("domain","域名（每行一个）",.longText,"",true),SvcField("port","端口",.number,"80",true),SvcField("ssl","HTTPS",.toggle)]){v in let domains=try SvcValues.lines(SvcValues.text(v["domain"])).map{try WebWire.domain($0,SvcValues.int(v["port"]),ssl:v["ssl"] as? Bool ?? false)};guard !domains.isEmpty else{throw SvcProblem("请填写域名。")};_=try await api.request("POST",WebWire.base+"/domains",body:["websiteID":id,"domains":domains])}}
+            NavigationLink("添加域名"){SvcEditor("添加域名",[SvcField("domain","域名（每行一个）",.longText,"",true),SvcField("port","端口",.number,"80",true),SvcField("ssl","HTTPS",.toggle)]){v in let domains=try SvcValues.lines(SvcValues.text(v["domain"])).map{try WebWire.domain($0,SvcValues.int(v["port"]),ssl:v["ssl"] as? Bool ?? false)};guard !domains.isEmpty else{throw SvcProblem("请填写域名。")};_=try await api.request("POST",WebWire.base+"/domains",body:["websiteID":id,"domains":domains,"domainStr":""])}}.accessibilityIdentifier("website.domain.add")
         }.navigationTitle("域名与端口")
     }}
 }

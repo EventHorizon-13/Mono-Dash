@@ -102,6 +102,20 @@
         OpComposeData.env(["b": "x=y", "a": "1"]) == ["a=1", "b=x=y"],
         "compose map environment stays intact")
       check(OpComposeData.env("ONE=1\nTWO=2") == ["ONE=1", "TWO=2"], "compose string environment")
+      let search: OpMap = ["total": 34, "items": [["containerID": "b"], ["containerID": "a"], ["containerID": "c"]]]
+      let stats: [OpMap] = [["containerID": "a", "cpuPercent": 30, "memoryUsage": 1024], ["containerID": "b", "cpuPercent": 2.5, "memoryUsage": 4096]]
+      let cpuSorted = try OpContainerData.annotate(search, stats: stats, sort: "cpuPercent")
+      check(opNumber(cpuSorted, "total") == 34, "annotated pagination remains authoritative")
+      check(try opItems(cpuSorted).map {opText($0,"containerID")} == ["a","b","c"], "CPU sorting uses live metrics")
+      let memorySorted = try OpContainerData.annotate(search, stats: stats, sort: "memoryUsage")
+      check(try opItems(memorySorted).map {opText($0,"containerID")} == ["b","a","c"], "memory sorting uses bytes")
+      let noStats = try OpContainerData.annotate(search, stats: nil, sort: "cpuPercent")
+      check(try opItems(noStats).map {opText($0,"containerID")} == ["b","a","c"], "stats unavailable keeps original order")
+      check(try opItems(noStats).allSatisfy { $0["__stats"] == nil }, "missing stats remain absent")
+      check(OpFirewallData.noticeCodes([["code": "default_policy"], ["unexpected": true]]) == ["default_policy"], "unified notices from upstream object DTO")
+      check(OpFirewallData.noticeCodes(["runtime_permanent_mismatch"]) == ["runtime_permanent_mismatch"], "legacy string notices")
+      check(OpFirewallData.serviceActions(["name":"nftables", "isActive":true, "pingStatus":"None"], unified:true).isEmpty, "direct unified lifecycle uses rules chains")
+      check(OpFirewallData.serviceActions(["name":"ufw", "isActive":false, "pingStatus":"None"], unified:true).map { $0.1 } == ["start"], "only available start for inactive firewall")
       print("PASS: \(checks) operations contract checks (real Swift, no live server)")
     }
   }

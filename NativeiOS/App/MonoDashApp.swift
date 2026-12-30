@@ -14,24 +14,26 @@ import SwiftUI
     }
 }
 private struct MonoDesk: Identifiable {
-    let server:PanelServer; let api:PanelAPI
+    let server:PanelServer; let api:PanelAPI; let shortcut:ProfileShortcut?
     var id:UUID { server.id }
 }
+private enum HomeTab:Hashable {case servers,settings}
 struct MonoHome: View {
     @ObservedObject var store:ServerStore
+    @State private var homeTab:HomeTab = .servers
     @State private var selected:MonoDesk?
     @State private var message:String?
     var body: some View {
         Group {
             if let current = selected, store.servers.contains(where:{$0.id == current.id}) {
-                PanelWorkspace(api:current.api,exit:{ selected = nil })
+                PanelWorkspace(api:current.api, shortcut:current.shortcut, exit:{ selected = nil })
                     .id(current.id)
             } else {
-                TabView {
-                    Tab("服务器",systemImage:"server.rack") {
-                        NavigationStack { ProfileLibrary(store:store,open:open) }
+                TabView(selection:$homeTab) {
+                    Tab("服务器",systemImage:"server.rack",value:.servers) {
+                        NavigationStack { ProfileLibrary(store:store,active:homeTab == .servers,open:open) }
                     }
-                    Tab("设置",systemImage:"gearshape") {
+                    Tab("设置",systemImage:"gearshape",value:.settings) {
                         NavigationStack { PreferencesView(store:store) }
                     }
                 }
@@ -48,8 +50,8 @@ struct MonoHome: View {
         }
         .alert("无法打开面板",isPresented:Binding(get:{message != nil},set:{if !$0 {message = nil}})) { Button("好",role:.cancel){} } message:{Text(message ?? "")}
     }
-    private func open(_ entry:PanelServer) {
-        do { selected = MonoDesk(server:entry,api:PanelAPI(server:entry,key:try store.key(for:entry.id))) }
+    private func open(_ entry:PanelServer, _ shortcut:ProfileShortcut? = nil) {
+        do { selected = MonoDesk(server:entry,api:PanelAPI(server:entry,key:try store.key(for:entry.id)), shortcut:shortcut) }
         catch { message = error.localizedDescription }
     }
 }
@@ -68,6 +70,7 @@ private struct ProfileCard:View {
                     Text(server.baseURL.host() ?? server.baseURL.absoluteString).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength:5)
+                if let ms=snapshot?.latency, snapshot?.error==nil { Text("\(ms) ms").monospacedDigit().font(.caption2).foregroundStyle(.secondary) }
                 if let s = snapshot { Image(systemName:s.error != nil ? "exclamationmark.circle":"checkmark.circle").foregroundStyle(s.error != nil ? Color.orange : .secondary).accessibilityLabel(s.error != nil ? "连接失败":"在线") }
                 Image(systemName:"chevron.right").font(.caption2.bold()).foregroundStyle(.tertiary).accessibilityHidden(true)
             }
@@ -76,11 +79,12 @@ private struct ProfileCard:View {
                     Text(error).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
                 } else {
                     ViewThatFits(in:.horizontal) {
-                        HStack(spacing:24){ metric("CPU",s.cpu); metric("内存",s.ram) }
-                        VStack(alignment:.leading,spacing:6){ metric("CPU",s.cpu); metric("内存",s.ram) }
+                        HStack(spacing:24){ metric("CPU",s.cpu); metric("内存",s.ram); metric("磁盘",s.disk) }
+                        VStack(alignment:.leading,spacing:6){ metric("CPU",s.cpu); metric("内存",s.ram); metric("磁盘",s.disk) }
                     }
-                    if !s.host.isEmpty, style == "terminal" {
-                        Text(s.host).font(.system(.caption,design:.monospaced)).foregroundStyle(.secondary)
+                    if style == "terminal" {
+                        if let processes=s.processes { LabeledContent("进程", value:String(processes)).font(.caption.monospacedDigit()) }
+                        Text([s.host, s.distro, s.ip, s.uptime].filter{!$0.isEmpty}.joined(separator:" · ")).font(.system(.caption,design:.monospaced)).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -93,13 +97,10 @@ private struct ProfileCard:View {
         }.font(.system(.caption,design:style == "terminal" ? .monospaced:.default))
     }
 }
-private struct ProfileSnapshot {
-    var host=""; var cpu:Double?; var ram:Double?; var error:String?
-}
 private struct ProfileFormID:Identifiable { let entry:PanelServer?; let id=UUID() }
 
 private struct ProfileLibrary:View {
-    @ObservedObject var store:ServerStore; let open:(PanelServer)->Void
+    @ObservedObject var store:ServerStore; let active:Bool; let open:(PanelServer,ProfileShortcut?)->Void
     @State private var editor:ProfileFormID?; @State private var removing:PanelServer?
     @State private var error:String?; @State private var search=""
     @State private var snapshots:[UUID:ProfileSnapshot] = [:]
@@ -108,20 +109,25 @@ private struct ProfileLibrary:View {
     @AppStorage("mono.refresh.enabled") private var polling=true
     @AppStorage("mono.refresh.seconds") private var interval=5
     var shown:[PanelServer] { search.isEmpty ? store.servers:store.servers.filter{$0.name.localizedCaseInsensitiveContains(search) || $0.baseURL.absoluteString.localizedCaseInsensitiveContains(search)} }
-    var token:String { "\(phase == .active)|\(polling)|\(interval)|" + store.servers.map{"\($0.id)\($0.baseURL)"}.joined(separator:";") }
+    var token:String { "\(active)|\(phase == .active)|\(polling)|\(interval)|" + store.servers.map{"\($0.id)\($0.baseURL)"}.joined(separator:";") }
     var body:some View {
         List {
             if let failure = store.loadError { Section{Label(failure,systemImage:"exclamationmark.triangle") } }
             if !store.servers.isEmpty {
                 Section {
                     ForEach(shown){ entry in
-                        Button{open(entry)} label:{ProfileCard(server:entry,snapshot:snapshots[entry.id])}
+                        VStack(alignment:.leading, spacing:4) {
+                        Button{open(entry,nil)} label:{ProfileCard(server:entry,snapshot:snapshots[entry.id])}
                             .buttonStyle(.plain).accessibilityIdentifier("server.\(entry.id)")
                             .contextMenu {
                                 Button("编辑",systemImage:"pencil"){editor=ProfileFormID(entry:entry)}
                                 Button("备忘录",systemImage:"note.text"){memoEntry=entry}
                                 Button("删除",systemImage:"trash",role:.destructive){removing=entry}
                             }
+                        if let snapshot = snapshots[entry.id], snapshot.error == nil {
+                            ProfileShortcuts(snapshot:snapshot) { open(entry,$0) }
+                        }
+                        }
                             .swipeActions(edge:.trailing,allowsFullSwipe:false){
                                 Button("删除",systemImage:"trash",role:.destructive){removing=entry}
                                 Button("编辑",systemImage:"pencil"){editor=ProfileFormID(entry:entry)}.tint(.blue)
@@ -149,14 +155,14 @@ private struct ProfileLibrary:View {
         }
         .refreshable { await refresh() }
         .task(id:token) {
-            guard phase == .active else{return}
+            guard active && phase == .active else{return}
             repeat {
                 await refresh(); guard polling && !Task.isCancelled else{return}
                 do {try await Task.sleep(for:.seconds(max(1,min(interval,300))))}catch{return}
             } while !Task.isCancelled
         }
         .sheet(item:$editor){i in NavigationStack{ProfileEditor(store:store,entry:i.entry)}}
-        .sheet(item:$memoEntry){entry in NavigationStack{ServerMemo(entry:entry)}}
+        .sheet(item:$memoEntry){entry in NavigationStack{ServerMemo(entry:entry,store:store)}}
         .confirmationDialog("删除保存的服务器？",isPresented:Binding(get:{removing != nil},set:{if !$0 {removing=nil}}),titleVisibility:.visible,presenting:removing){e in
             Button("删除",role:.destructive){do{try store.remove(e.id);UserDefaults.standard.removeObject(forKey:"memo.\(e.id.uuidString)")}catch{self.error=error.localizedDescription}}
         } message:{e in Text("仅移除本机的连接和密钥，不会删除 \(e.name) 上的数据。")}
@@ -176,9 +182,13 @@ private struct ProfileLibrary:View {
                     group.addTask {
                         let api=PanelAPI(server:s,key:key)
                         do {
+                            let clock=ContinuousClock()
+                            let started=clock.now
                             guard let d=try await api.request("GET","/api/v2/dashboard/base/all/all") as? [String:Any] else{throw PanelAPIError.invalidResponse}
-                            let m=d["currentInfo"] as? [String:Any] ?? [:]
-                            return (s.id,ProfileSnapshot(host:d["hostname"] as? String ?? "",cpu:(m["cpuUsedPercent"] as? NSNumber)?.doubleValue,ram:(m["memoryUsedPercent"] as? NSNumber)?.doubleValue))
+                            var snap=ProfileSnapshot.parse(d)
+                            let time=started.duration(to:clock.now).components
+                            snap.latency=Int(time.seconds * 1_000 + time.attoseconds / 1_000_000_000_000_000)
+                            return (s.id, snap)
                         }catch{return (s.id,ProfileSnapshot(error:error.localizedDescription))}
                     }
                 }catch{snapshots[s.id]=ProfileSnapshot(error:error.localizedDescription)}
@@ -205,13 +215,21 @@ private struct ProfileEditor:View {
                 Label("在 1Panel 的面板设置中启用 API，并允许此设备的 IP 访问。",systemImage:"info.circle").font(.footnote).foregroundStyle(.secondary)
                 if endpoint.lowercased().hasPrefix("http://"){Label("HTTP 不加密。只在可信局域网内使用。",systemImage:"exclamationmark.triangle").foregroundStyle(.orange).font(.footnote)}
             }
+            if endpoint.lowercased().hasPrefix("https://") {
+                Section {
+                    DisclosureGroup("使用自签名证书") {
+                        Text("请先通过可信渠道取得你自己的 CA 证书，在 iOS 安装并信任该 CA，再用证书上的主机名连接。不会跳过 TLS 验证。")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+            }
             if let error{Section{Text(error).font(.callout).foregroundStyle(.red).accessibilityIdentifier("edit.error")}}
             if working{Section{ProgressView("正在验证连接…")}}
         }.disabled(working)
         .navigationTitle(entry == nil ? "添加服务器":"编辑服务器").navigationBarTitleDisplayMode(.inline)
         .toolbar{
             ToolbarItem(placement:.cancellationAction){Button("取消"){ job?.cancel(); dismiss() }}
-            ToolbarItem(placement:.confirmationAction){Button("保存",action:verify).disabled(working || name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || endpoint.isEmpty || (key.isEmpty && !canReuseKey)).accessibilityIdentifier("edit.save")}
+            ToolbarItem(placement:.confirmationAction){Button("保存",action:verify).disabled(working || endpoint.isEmpty || (key.isEmpty && !canReuseKey)).accessibilityIdentifier("edit.save")}
         }
         .onAppear{if let entry {name=entry.name;endpoint=entry.baseURL.absoluteString}}
         .onDisappear{job?.cancel()}
@@ -222,25 +240,20 @@ private struct ProfileEditor:View {
             defer{working=false}
             do {
                 guard entry != nil || NativePurchase.shared.mayAdd(currentCount:store.servers.count) else {throw ProfileError.invalidProfile}
-                let server=PanelServer(id:entry?.id ?? UUID(),name:name,baseURL:try PanelAPI.endpoint(endpoint))
+                let address=try PanelAPI.endpoint(endpoint)
+                let label=name.trimmingCharacters(in:.whitespacesAndNewlines)
+                let server=PanelServer(id:entry?.id ?? UUID(),name:label.isEmpty ? (address.host() ?? address.absoluteString) : label,baseURL:address)
                 let inputKey=key.trimmingCharacters(in:.whitespacesAndNewlines)
-                let secret = (inputKey.isEmpty && canReuseKey) ? try store.key(for:server.id) : inputKey
+                if inputKey.isEmpty && canReuseKey {
+                    try store.importMetadata(server,key:nil)
+                    dismiss(); return
+                }
+                let secret = inputKey
                 guard !secret.isEmpty else {throw ProfileError.invalidProfile}
                 let value=try await PanelAPI(server:server,key:secret).request("GET","/api/v2/dashboard/base/all/all")
                 guard let data=value as? [String:Any],data["hostname"] != nil || data["currentInfo"] != nil || data["os"] != nil else {throw PanelAPIError.invalidResponse}
                 try Task.checkCancellation(); try store.save(server,key:secret); dismiss()
             } catch { if !Task.isCancelled {self.error=error.localizedDescription} }
         }
-    }
-}
-
-private struct ServerMemo:View {
-    let entry:PanelServer
-    @Environment(\.dismiss) var dismiss
-    @State private var memo=""
-    var body:some View{
-        TextEditor(text:$memo).padding().navigationTitle("备忘录").navigationBarTitleDisplayMode(.inline)
-            .onAppear{memo=UserDefaults.standard.string(forKey:"memo.\(entry.id.uuidString)") ?? ""}
-            .toolbar{ToolbarItem(placement:.confirmationAction){Button("保存"){UserDefaults.standard.set(memo,forKey:"memo.\(entry.id.uuidString)");dismiss()}}}
     }
 }

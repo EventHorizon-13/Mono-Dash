@@ -41,6 +41,36 @@ final class PanelCoreTests:XCTestCase {
         FixtureProtocol.route={_ in (200,["unexpected":"payload"])}
         do{_=try await api.request("GET","/api/v2/status");XCTFail("must reject an unrecognised response")}catch PanelAPIError.invalidResponse{}
     }
+    func testRemoteMemoFallbackIsOnlyForMissingRoute() async throws {
+        let api=client()
+        var fallback=""
+        FixtureProtocol.route={request in
+            XCTAssertEqual(request.url?.path, "/prefix/api/v2/core/settings/memo")
+            return (200,["code":200,"data":"remote memo"])
+        }
+        let remote=try await ProfileMemoTransport.load(api) { "local memo" }
+        XCTAssertEqual(remote.text,"remote memo"); XCTAssertFalse(remote.local)
+        FixtureProtocol.route={_ in (404,["code":404])}
+        let legacy=try await ProfileMemoTransport.load(api) { "local memo" }
+        XCTAssertEqual(legacy.text,"local memo"); XCTAssertTrue(legacy.local)
+        let wroteLocally=try await ProfileMemoTransport.save("old panel",api:api,local:false){fallback=$0}
+        XCTAssertTrue(wroteLocally);XCTAssertEqual(fallback,"old panel")
+        FixtureProtocol.route={_ in (403,["code":403])}
+        do {
+            _ = try await ProfileMemoTransport.save("must not save",api:api,local:false){fallback=$0}
+            XCTFail("A denied remote save must remain an error")
+        } catch let PanelAPIError.http(code,_) { XCTAssertEqual(code,403) }
+        XCTAssertEqual(fallback,"old panel")
+        FixtureProtocol.route={_ in (200,["code":200,"data":NSNull()])}
+        let storedOnServer=try await ProfileMemoTransport.save("reported by server",api:api,local:false){fallback=$0}
+        XCTAssertFalse(storedOnServer);XCTAssertEqual(fallback,"old panel")
+    }
+
+    func testProfileMetricsChooseRootDiskAndDoNotInventMissingCounts() {
+        let s=ProfileSnapshot.parse(["hostname":"test","websiteNumber":0,"databaseNumber":"3","currentInfo":["cpuUsedPercent":"9","diskData":[["path":"/boot","usedPercent":20],["path":"/","usedPercent":63]]]])
+        XCTAssertEqual(s.host,"test"); XCTAssertEqual(s.disk,63); XCTAssertEqual(s.cpu,9)
+        XCTAssertEqual(s.counts[.websites],0); XCTAssertEqual(s.counts[.databases],3); XCTAssertNil(s.counts[.apps])
+    }
     @MainActor func testProfilePersistsWithoutSecretAndSeparatesEndpoint() throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer{try? FileManager.default.removeItem(at:root)}

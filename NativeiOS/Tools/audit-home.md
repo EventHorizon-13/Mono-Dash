@@ -1,0 +1,17 @@
+# Server library and native navigation fidelity
+
+Baseline: the Flutter source at 7ef33a1. This compares behaviors in upstream screens and providers, not all theoretical 1Panel endpoints.
+
+| User operation in Flutter | Native path | Evidence / meaningful differences |
+| --- | --- | --- |
+| Add/edit/test a panel, stop pending connection, persist login | ProfileLibrary → ProfileEditor, ServerStore, PanelAPI | Saving a new address or key checks the signed dashboard API before adding a row. Editing only a label can work offline. Empty label defaults to the address. Enter one URL (including scheme/optional port/path) instead of separate host and port controls. Changing the address never sends the old key to the new location automatically. |
+| Open panel, delete, reorder, switch accounts, multi-server entitlement | Card tap, native context/swipe actions, EditButton, workspace switch action | Local deletion never removes the remote server. Reordering is disabled while filtering. The built-in purchase gate is not unlocked by importing tests; actual receipts depend on signing and configuration. |
+| Show actual CPU, RAM, root-disk %, process count, uptime, distro/IP and latency | ProfileCard / ProfileSnapshot / profile refresh task | Root disk is preferred; if not present, use first disk. No fabricated values for missing counts. Fetch interval honors local settings. Terminal card uses native monospaced metrics rather than imitating terminal chrome. |
+| Jump via website/database/application/task counts | ProfileShortcuts, PanelWorkspace initial tab / navigation path | Four system buttons use upstream websiteNumber, databaseNumber, appInstalledNumber, cronjobNumber. Missing numbers show a dash but remain navigable. Labels are available to VoiceOver. |
+| View and edit memo on server card | Native context menu → ServerMemo | Upstream ServerMemoController loads/saves core/settings/memo; only a 404 falls back to a note on this device. Native preserves that behavior. Network errors, rejected keys and malformed responses aren't turned into local success. |
+| Overview/sites/files/containers/more and submodules | PanelWorkspace / PanelRoute | iOS 26 TabView, NavigationStack, system nav toolbars and search. More opens explicit native feature views. No ordinary route falls back to an embedded web UI. |
+| Multi-platform platform components | NativeiOS as a separate application target | No change to upstream Android/Flutter build products. Upstream app sandbox, keychain identity, purchases, and developer-specific iCloud entitlements are not transferable just by naming a fork similarly. |
+
+**Transport:** requests use configured URL prefix, platform TLS validation, and 1Panel's documented token/timestamp headers. Native deliberately doesn't ignore TLS certificate errors; an existing private CA must be trusted in iOS on a host whose certificate matches. Explicit HTTP is intended for a trusted local network only. No upstream service credentials or purchase configuration were used in development.
+
+**Verification boundary:** Tools/portable.sh tests production metric parsing and unknown values using Swift. PanelCoreTests exercises API error handling, Keychain and memo remote/404/rejection paths; WorkspaceTests and ServicesUITests start through the normal app/profile form against an isolated signed HTTP fixture. Refer to the corresponding actual CI job for simulator pass/fail; a source audit is not a production-server, biometry, or Apple signing test.

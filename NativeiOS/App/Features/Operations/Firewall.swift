@@ -24,6 +24,9 @@ struct OpFirewall {
     try opNeed(v == u, "面板接口版本已改变，请重新打开防火墙。")
     let response = try await post(ep, b)
     let d = opMap(response)
+    if u && ["rules", "rules/delete"].contains(ep) {
+      try opNeed(opBool(d, "queued") && !opText(d, "taskID").isEmpty, "面板未确认规则任务已排队，请刷新并核对。")
+    }
     if opBool(d, "queued") {
       let tid = opText(d, "taskID")
       try opNeed(!tid.isEmpty, "已排队但面板未返回任务标识，请刷新状态。")
@@ -59,28 +62,27 @@ struct FirewallHome: View {
         LabeledContent("规则接口", value: u ? "统一规则" : "经典规则")
       }
       if opBool(d, "isExist") {
+        let needsChain = ["iptables", "nftables"].contains(p)
+        let ready = needsChain ? opBool(d, "isInit") && opBool(d, "isBind") : opBool(d, "isActive")
+        let pending = !opText(d, "lifecycleTaskID").isEmpty
         Section("访问规则") {
-          if u {
-            NavigationLink("规则列表") { OpRules(api: api, u: true, p: p, type: "port") }
+          if u && !ready {
+            Label("防火墙未就绪，先完成服务或规则链设置后刷新", systemImage: "shield.slash").foregroundStyle(.secondary)
+          } else if u {
+            NavigationLink("规则列表") { OpRules(api: api, u: true, p: p, type: "port") }.disabled(pending)
           } else {
-            NavigationLink("端口规则") { OpRules(api: api, u: false, p: p, type: "port") }
-            NavigationLink("IP 规则") { OpRules(api: api, u: false, p: p, type: "address") }
+            NavigationLink("端口规则") { OpRules(api: api, u: false, p: p, type: "port") }.disabled(pending)
+            NavigationLink("IP 规则") { OpRules(api: api, u: false, p: p, type: "address") }.disabled(pending)
           }
         }
         Section("服务管理") {
-          let active = opBool(d, "isActive")
-          let options = [
-            (active ? "停止" : "启动", active ? "stop" : "start"), ("重启", "restart"),
-            (
-              opText(d, "pingStatus") == "Enable" ? "允许 Ping" : "禁用 Ping",
-              opText(d, "pingStatus") == "Enable" ? "disableBanPing" : "enableBanPing"
-            ),
-          ]
+          let options = OpFirewallData.serviceActions(d, unified: u)
           ForEach(options, id: \.0) { a in
             OpAction(a.0, "更改网络规则可能影响远程连接，请保留控制台访问途径。") {
               try await fw.verified(u, "operate", ["operation": a.1, "withDockerRestart": false])
-            }
+            }.disabled(pending)
           }
+          if pending { Label("已有服务操作任务，请查看日志并刷新", systemImage: "clock") }
         }
         if ["iptables", "nftables"].contains(p) {
           Section("1PANEL_BASIC 规则链") {
@@ -92,7 +94,7 @@ struct FirewallHome: View {
               "更改 \(p) 规则链可能中断连接。"
             ) {
               try await fw.verified(u, "filter/operate", ["name": "1PANEL_BASIC", "operate": a])
-            }
+            }.disabled(pending)
           }
         }
         if let tid = d["lifecycleTaskID"] as? String, !tid.isEmpty {
@@ -170,21 +172,23 @@ struct OpTaskLog: View {
 struct OpRules: View {
   let api: PanelAPI, u: Bool, p: String, type: String
   var fw: OpFirewall { .init(api: api) }
-  @State private var state = "", action = ""
+  @State private var state = "", action = "", family = ""
   var body: some View {
     OpRecords(
       "防火墙规则",
       load: { page, q in
         var b = opPage(page, q)
         if u {
+          let stillUnified = try await fw.unified()
+          try opNeed(stillUnified, "防火墙接口已改变，请重新打开。")
           b["scopes"] = try OpFirewallRules.scopes(p)
-          b["families"] = [] as [String]
+          b["families"] = family.isEmpty ? [] : [family]
           b["actions"] = action.isEmpty ? [] : [action]
           b["states"] = state.isEmpty ? [] : [state]
           b["excludeChains"] =
             ["iptables", "nftables"].contains(p)
             ? ["1PANEL_BASIC_BEFORE", "1PANEL_BASIC_AFTER"] : []
-          b["refresh"] = false
+          b["refresh"] = true
           return try await fw.post("rules/search", b)
         }
         b["type"] = type
@@ -206,12 +210,17 @@ struct OpRules: View {
           Picker("策略", selection: $action) {
             Text("全部").tag("")
             Text("允许").tag("accept")
-            Text("阻止").tag("drop")
+            Text("阻止").tag(u ? "deny" : "drop")
           }
           if u {
+            Picker("协议族", selection: $family) {
+              Text("全部").tag("")
+              Text("IPv4").tag("ipv4")
+              Text("IPv6").tag("ipv6")
+            }
             Picker("状态", selection: $state) {
               Text("全部").tag("")
-              ForEach(["managed", "external", "drifted", "protected"], id: \.self) {
+              ForEach(["managed", "adopted", "external", "drifted", "protected"], id: \.self) {
                 Text($0).tag($0)
               }
             }
@@ -224,7 +233,7 @@ struct OpRules: View {
           }
         }
       }
-    ) { r in OpRuleDetail(api: api, u: u, p: p, type: type, r: r) }.id(state + action)
+    ) { r in OpRuleDetail(api: api, u: u, p: p, type: type, r: r) }.id(state + action + family)
   }
 }
 func opLegacy(_ r: OpMap, _ type: String, _ op: String) -> OpMap {

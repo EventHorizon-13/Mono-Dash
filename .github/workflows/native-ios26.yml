@@ -19,7 +19,9 @@ jobs:
   simulator-and-device:
     # Apple's iOS 26 SDK and Simulator are selected and asserted in ci.sh,
     # independently of the macOS host version. Keep the 26-only target.
-    runs-on: macos-15
+    # Standard public Intel runners avoid the hosted arm64 capacity queue.
+    # This host publishes Xcode 26 + the universal iOS 26 simulator runtime.
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4

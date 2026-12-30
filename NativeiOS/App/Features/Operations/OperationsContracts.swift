@@ -255,3 +255,53 @@ enum OpComposeData {
     return []
   }
 }
+
+// Compose's container list has no resource stats. Enrich container search rows
+// without replacing authoritative pagination. Missing values remain missing.
+enum OpContainerData {
+  static func annotate(_ result: Any, stats: Any?, sort: String) throws -> OpMap {
+    var response = opMap(result)
+    let metrics = (try? opItems(stats ?? [] as [OpMap])) ?? []
+    var byID: [String: OpMap] = [:]
+    for metric in metrics where !opText(metric, "containerID").isEmpty {
+      byID[opText(metric, "containerID")] = metric
+    }
+    let annotated = try opItems(result).map { value -> OpMap in
+      var value = value
+      if let stat = byID[opText(value, "containerID")] { value["__stats"] = stat }
+      return value
+    }
+    if ["cpuPercent", "memoryUsage"].contains(sort) {
+      response["items"] = annotated.enumerated().sorted { lhs, rhs in
+        let l = Double(opText(opMap(lhs.element["__stats"]), sort)) ?? -.infinity
+        let r = Double(opText(opMap(rhs.element["__stats"]), sort)) ?? -.infinity
+        return l == r ? lhs.offset < rhs.offset : l > r
+      }.map(\.element)
+    } else { response["items"] = annotated }
+    if response["total"] == nil { response["total"] = annotated.count }
+    return response
+  }
+}
+
+enum OpFirewallData {
+  static func serviceActions(_ base: OpMap, unified: Bool) -> [(String, String)] {
+    let active = opBool(base, "isActive")
+    let direct = ["iptables", "nftables"].contains(opText(base, "name"))
+    var options = [(String, String)]()
+    if !unified || !direct {
+      options.append((active ? "停止" : "启动", active ? "stop" : "start"))
+      if active { options.append(("重启", "restart")) }
+    }
+    let ping = opText(base, "pingStatus", "None")
+    if ping != "None" {
+      options.append((ping == "Enable" ? "允许 Ping" : "禁用 Ping", ping == "Enable" ? "disableBanPing" : "enableBanPing"))
+    }
+    return options
+  }
+  static func noticeCodes(_ raw: Any?) -> [String] {
+    if let maps = raw as? [OpMap] {
+      return maps.map { opText($0, "code") }.filter { !$0.isEmpty }
+    }
+    return (raw as? [String] ?? []).filter { !$0.isEmpty }
+  }
+}

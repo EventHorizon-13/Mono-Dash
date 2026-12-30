@@ -20,23 +20,41 @@ private enum PanelRoute:String, CaseIterable, Identifiable {
 }
 struct PanelWorkspace:View {
     let api:PanelAPI; let exit:()->Void
-    @State private var tab:PanelTab = .overview
+    @State private var tab:PanelTab
+    @State private var morePath:[PanelRoute]
+    init(api:PanelAPI, shortcut:ProfileShortcut? = nil, exit:@escaping () -> Void) {
+        self.api=api; self.exit=exit
+        let firstTab:PanelTab
+        let route:PanelRoute?
+        switch shortcut {
+        case .websites: firstTab = .sites; route=nil
+        case .apps: firstTab = .more; route = .apps
+        case .databases: firstTab = .more; route = .databases
+        case .tasks: firstTab = .more; route = .cron
+        case nil: firstTab = .overview; route=nil
+        }
+        _tab=State(initialValue:firstTab)
+        _morePath=State(initialValue:route.map{[$0]} ?? [])
+    }
     var body:some View{
         TabView(selection:$tab){
-            Tab("概览",systemImage:"gauge.with.dots.needle.50percent",value:.overview){navigation{DashboardHome(api:api)}}
+            Tab("概览",systemImage:"gauge.with.dots.needle.50percent",value:.overview){navigation{DashboardHome(api:api,isActive:tab == .overview)}}
             Tab("网站",systemImage:"globe",value:.sites){navigation{WebsiteHome(api:api)}}
             Tab("文件",systemImage:"folder",value:.files){navigation{FilesHome(api:api)}}
             Tab("容器",systemImage:"shippingbox",value:.containers){navigation{ContainersHome(api:api)}}
-            Tab("更多",systemImage:"ellipsis",value:.more){navigation{more}}
+            Tab("更多",systemImage:"ellipsis",value:.more){
+                NavigationStack(path:$morePath) { more.toolbar { exitToolbar } }
+            }
         }.tabBarMinimizeBehavior(.onScrollDown)
     }
     func navigation<Content:View>(@ViewBuilder _ content:()->Content)->some View {
         NavigationStack{
-            content().toolbar{
-                ToolbarItem(placement:.topBarLeading){
-                    Button("切换服务器",systemImage:"server.rack",action:exit).accessibilityIdentifier("workspace.exit")
-                }
-            }
+            content().toolbar { exitToolbar }
+        }
+    }
+    @ToolbarContentBuilder private var exitToolbar:some ToolbarContent {
+        ToolbarItem(placement:.topBarLeading) {
+            Button("切换服务器",systemImage:"server.rack",action:exit).accessibilityIdentifier("workspace.exit")
         }
     }
     var more:some View {

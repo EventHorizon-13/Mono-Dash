@@ -163,6 +163,14 @@ struct OpStream: View {
     }
   }
 }
+private func opProcessAddress(_ raw: Any?) -> String {
+  if let value = raw as? OpMap {
+    let ip = opText(value, "ip"), port = opText(value, "port")
+    if !ip.isEmpty || !port.isEmpty { return ip + ":" + port }
+  }
+  let text = opString(raw)
+  return text.isEmpty ? "—" : text
+}
 struct OpProcessDetail: View {
   let api: PanelAPI, pid: Int
   var body: some View {
@@ -182,7 +190,7 @@ struct OpProcessDetail: View {
           [
             ("cpuPercent", "CPU"), ("rss", "物理内存"), ("vms", "虚拟内存"), ("pss", "比例内存"),
             ("uss", "独占内存"), ("shared", "共享内存"), ("swap", "交换空间"), ("diskRead", "磁盘读取"),
-            ("diskWrite", "磁盘写入"),
+            ("diskWrite", "磁盘写入"), ("hwm", "物理内存高水位"), ("dirty", "脏页"),
           ])
       }
       let files = d["openFiles"] as? [OpMap] ?? []
@@ -190,6 +198,18 @@ struct OpProcessDetail: View {
         Section("打开文件") {
           ForEach(files.indices, id: \.self) { i in
             LabeledContent("fd " + opText(files[i], "fd"), value: opText(files[i], "path"))
+          }
+        }
+      }
+      if let sockets = d["connects"] as? [OpMap], !sockets.isEmpty {
+        Section("网络连接") {
+          ForEach(sockets.indices, id: \.self) { i in
+            let item = sockets[i]
+            VStack(alignment: .leading, spacing: 4) {
+              Text(opText(item, "type", opText(item, "protocol")) + " · " + opText(item, "status"))
+              Text(opProcessAddress(item["localaddr"]) + " → " + opProcessAddress(item["remoteaddr"]))
+                .font(.caption.monospaced()).foregroundStyle(.secondary)
+            }.textSelection(.enabled)
           }
         }
       }
@@ -329,7 +349,7 @@ struct OpSSHFile: View {
 }
 struct OpSSHHistory: View {
   let api: PanelAPI
-  private let status = "All"
+  @State private var status = "All"
   var body: some View {
     OpRecords(
       "SSH 登录日志",
@@ -340,7 +360,12 @@ struct OpSSHHistory: View {
       }, label: { opText($0, "user") + " @ " + opText($0, "address") },
       subtitle: { opText($0, "status") + " · " + opText($0, "dateStr", opText($0, "date")) },
       tools: {
-        NavigationLink("导出全部登录日志") { OpSSHExportLogs(api: api) }
+        Picker("登录结果", selection: $status) {
+          Text("全部").tag("All")
+          Text("成功").tag("Success")
+          Text("失败").tag("Failed")
+        }
+        NavigationLink("导出登录日志") { OpSSHExportLogs(api: api, initialStatus: status) }
       }
     ) { r in
       List {
@@ -384,6 +409,9 @@ struct OpSSHKeys: View {
               .textSelection(.enabled)
           }
         }
+        if !opText(r, "privateKey").isEmpty || !opText(r, "passPhrase").isEmpty {
+          NavigationLink("查看密钥详情（敏感信息）") { OpSSHSecretDetails(r: r) }
+        }
         NavigationLink("编辑密钥") { keyForm(r) }
         OpAction("删除密钥", opText(r, "name")) {
           try await opPost(
@@ -402,14 +430,14 @@ struct OpSSHKeys: View {
         .init("description", "说明"),
         .init("passPhrase", "口令", .secret, false, r == nil ? "" : "留空保留当前值。"),
         .init("publicKey", "公钥", .multiline, false, r == nil ? "手动添加时填写。" : "留空保留当前值。"),
-        .init("privateKey", "私钥", .secret, false, r == nil ? "手动添加时填写。" : "留空保留当前值。"),
+        .init("privateKey", "私钥", .multiline, false, r == nil ? "手动添加时填写，勿在公共场合输入。" : "留空保留当前值。"),
       ], initial: r?.filter { ["name", "encryptionMode", "description"].contains($0.key) } ?? [:]
     ) { v in
       var d = v
       for k in ["passPhrase", "publicKey", "privateKey"] {
         let value = opText(v, k)
         if value.isEmpty {
-          if let original = r?[k] as? String { d[k] = original } else { d.removeValue(forKey: k) }
+          if let original = r?[k] as? String, original != "<UN-SET>" { d[k] = original } else { d.removeValue(forKey: k) }
         } else {
           d[k] = Data(value.utf8).base64EncodedString()
         }
@@ -424,12 +452,51 @@ struct OpSSHKeys: View {
   }
 }
 
+struct OpSSHSecretDetails: View {
+  let r: OpMap
+  @State private var revealed = false
+  @Environment(\.scenePhase) private var scene
+  var body: some View {
+    List {
+      Section { Text("私钥和口令属于敏感信息，仅在确认周围环境安全时查看。") }
+      if !revealed {
+        Button("显示私钥与口令") { revealed = true }
+      } else {
+        ForEach([("私钥", "privateKey"), ("口令", "passPhrase")], id: \.1) { label, key in
+          if let data = Data(base64Encoded: opText(r, key)), !data.isEmpty {
+            Section(label) {
+              Text(String(decoding: data, as: UTF8.self)).font(.system(.footnote, design: .monospaced))
+                .textSelection(.enabled).privacySensitive()
+            }
+          }
+        }
+        Button("隐藏", role: .cancel) { revealed = false }
+      }
+    }.navigationTitle("密钥详情").onChange(of: scene) { _, phase in
+      if phase != .active { revealed = false }
+    }.onDisappear { revealed = false }
+  }
+}
+
 struct OpSSHExportLogs: View {
   let api: PanelAPI
+  @State private var status: String, search = ""
   @State private var busy = false, progress = 0.0, error = "", saved: URL?
+  init(api: PanelAPI, initialStatus: String = "All") {
+    self.api = api
+    _status = State(initialValue: initialStatus)
+  }
   var body: some View {
     Form {
       Section { Text("包含登录账户、来源 IP 和时间。生成 CSV 只会下载到此设备，分享前请核对收件人。") }
+      Section {
+        Picker("登录结果", selection: $status) {
+          Text("全部").tag("All")
+          Text("成功").tag("Success")
+          Text("失败").tag("Failed")
+        }
+        TextField("筛选账户或地址（可选）", text: $search).autocorrectionDisabled()
+      }.disabled(busy || saved != nil)
       if busy {
         ProgressView("正在导出", value: progress)
       } else if let saved {
@@ -447,7 +514,7 @@ struct OpSSHExportLogs: View {
     progress = 0
     defer { busy = false }
     do {
-      guard let path = try await opPost(api, "hosts/ssh/log/export", ["Status": "All"]) as? String,
+      guard let path = try await opPost(api, "hosts/ssh/log/export", ["Status": status, "info": search]) as? String,
         path.hasPrefix("/"), (path as NSString).pathExtension.lowercased() == "csv"
       else { throw OpError("面板未返回 CSV 路径。") }
       let file = try PanelFile(["path": path, "name": "ssh_logs.csv"])

@@ -33,6 +33,11 @@ import FoundationNetworking
         try verify(SysCounters.rate(previous:100,current:1,seconds:2)==nil,"reset does not become a negative bitrate")
         try verify(sysNum(Double.infinity)==nil && sysNum("NaN")==nil,"non-finite measurements")
         try verify(SysJob.parseIDs("12,-1,0,wat,4")==[12,4],"backup targets")
-        print("PASS: \(count) file/terminal/monitor contracts (production Swift, no real host).")
+        let snapshot=ProfileSnapshot.parse(["websiteNumber":0,"appInstalledNumber":"8","currentInfo":["cpuUsedPercent":"9","diskData":[["path":"/boot","usedPercent":20],["path":"/","usedPercent":63]]]])
+        try verify(snapshot.disk == 63 && snapshot.cpu == 9,"dashboard numbers and system disk")
+        try verify(snapshot.counts[.websites] == 0 && snapshot.counts[.apps] == 8,"quick links use source counts")
+        try verify(snapshot.counts[.databases] == nil && snapshot.counts[.tasks] == nil,"missing is not zero")
+        try verify(ProfileSnapshot.parse(["currentInfo":["diskData":[["path":"/mnt","usedPercent":"7"]]]]).disk == 7,"single drive fallback")
+        print("PASS: \(count) file/terminal/monitor/profile contracts (production Swift, no real host).")
     }
 }

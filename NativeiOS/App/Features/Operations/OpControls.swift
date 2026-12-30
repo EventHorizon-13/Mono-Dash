@@ -289,7 +289,7 @@ struct OpRecords<Detail: View, Tools: View>: View {
   let title: String, load: (Int, String) async throws -> Any, label: (OpMap) -> String,
     subtitle: (OpMap) -> String, detail: (OpMap) -> Detail, tools: () -> Tools
   @State private var page = 1, search = "", applied = "", rows: [OpMap] = [], total = 0, err = "",
-    busy = true, serial = 0
+    busy = true, serial = 0, notices: [String] = []
   init(
     _ title: String, load: @escaping (Int, String) async throws -> Any,
     label: @escaping (OpMap) -> String, subtitle: @escaping (OpMap) -> String = { _ in "" },
@@ -307,6 +307,13 @@ struct OpRecords<Detail: View, Tools: View>: View {
   var body: some View {
     List {
       tools()
+      if !notices.isEmpty {
+        Section("面板提示") {
+          ForEach(notices, id: \.self) { notice in
+            Label(notice, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.secondary)
+          }
+        }
+      }
       Section {
         if busy { ProgressView() }
         if !err.isEmpty {
@@ -390,6 +397,17 @@ struct OpRecords<Detail: View, Tools: View>: View {
       let items = try opItems(x)
       try Task.checkCancellation()
       guard n == serial else { return }
+      notices = OpFirewallData.noticeCodes(opMap(x)["notices"]).map { notice in
+        [
+          "family_unavailable": "部分协议族不可用",
+          "default_scope_mismatch": "默认规则范围不匹配",
+          "managed_scope_inactive": "托管规则范围未激活",
+          "unmanaged_active_scopes": "存在未托管且已激活的规则范围",
+          "runtime_permanent_mismatch": "运行规则与永久规则不一致",
+          "default_policy": "检测到默认策略，请确认服务器当前策略",
+          "managed_scope_missing": "缺少托管规则范围"
+        ][notice] ?? notice
+      }
       if x is [OpMap] {
         rows = items.filter {
           applied.isEmpty

@@ -22,7 +22,14 @@ struct PreferencesView:View {
                 NavigationLink { MonoSyncView(store:store) } label: { Label("同步与迁移",systemImage:"arrow.triangle.2.circlepath") }
             }
             Section("外观") {
-                Picker("显示模式",selection:$appearance) {Text("跟随系统").tag("system");Text("浅色").tag("light");Text("深色").tag("dark")}
+                Picker("显示模式",selection:$appearance) {
+                    Text("跟随系统").tag("system").accessibilityIdentifier("prefs.appearance.system")
+                    Text("浅色").tag("light").accessibilityIdentifier("prefs.appearance.light")
+                    Text("深色").tag("dark").accessibilityIdentifier("prefs.appearance.dark")
+                }
+                // Announce the actual choice on the collapsed native Picker.
+                .accessibilityValue(Text(LocalizedStringKey(appearance == "light" ? "浅色" : appearance == "dark" ? "深色" : "跟随系统")))
+                .accessibilityIdentifier("prefs.appearance.mode")
                 Picker("图标",selection:$icon) {Text("默认").tag("default");Text("深色").tag("dark");Text("随外观变化").tag("adaptive")}
                 Picker("服务器卡片",selection:$style) {Text("简洁").tag("simple");Text("终端风格").tag("terminal")}
                 Picker("语言",selection:$language) {Text("跟随系统").tag("");Text("简体中文").tag("zh-Hans");Text(verbatim:"English").tag("en")}
