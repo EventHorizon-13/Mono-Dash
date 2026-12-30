@@ -4,36 +4,6 @@ import SwiftUI
 import SwiftTerm
 import UIKit
 
-enum PanelTerminalTarget: Hashable {
-    case host, container(id:String,user:String,command:String), database(type:String,name:String)
-    var title:String {
-        switch self {case .host:return "主机终端";case let .container(id,_,_):return id;case let .database(_,name):return name}
-    }
-    var routes:[String] {self == .host ? ["/api/v2/hosts/terminal/local","/api/v2/hosts/terminal"] : ["/api/v2/hosts/terminal/container","/api/v2/containers/exec"]}
-    func query(cols:Int,rows:Int)->[String:String] {
-        var q=["cols":String(max(2,cols)),"rows":String(max(2,rows)),"operateNode":"local"]
-        switch self {
-        case .host:q.merge(["source":"host","containerid":"","user":"root","command":"/bin/bash"]){_,n in n}
-        case let .container(id,user,command):q.merge(["source":"container","containerid":id,"user":user,"command":command]){_,n in n}
-        case let .database(type,name):
-            if type.lowercased().contains("redis"){q.merge(["source":type,"name":name,"from":"local"]){_,n in n}}
-            else {q.merge(["source":"database","databaseType":type,"database":name]){_,n in n}}
-        };return q
-    }
-}
-enum PanelPTY {
-    static func command(_ input:Data)->[String:Any]{["type":"cmd","data":input.base64EncodedString()]}
-    static func resize(cols:Int,rows:Int)->[String:Any] {["type":"resize","cols":max(2,cols),"rows":max(2,rows)]}
-    static func output(_ data:Data)->Data? {
-        // Preserve byte boundaries: a split UTF-8 glyph/ANSI sequence is reassembled by SwiftTerm.
-        guard let d=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] else{return data}
-        guard d["type"] as? String == "cmd",let encoded=d["data"] as? String else{return nil};return Data(base64Encoded:encoded)
-    }
-    static func webSocketRequest(_ request:URLRequest)throws->URLRequest {
-        guard let url=request.url,var c=URLComponents(url:url,resolvingAgainstBaseURL:false),["https","http"].contains(c.scheme) else{throw URLError(.badURL)}
-        c.scheme=c.scheme == "https" ? "wss":"ws";var req=request;req.url=c.url;req.setValue("local",forHTTPHeaderField:"CurrentNode");return req
-    }
-}
 @MainActor
 final class PanelTTYSession:NSObject,ObservableObject,TerminalViewDelegate {
     enum Status: Equatable {case idle,connecting,connected,disconnected(String)}
@@ -47,10 +17,12 @@ final class PanelTTYSession:NSObject,ObservableObject,TerminalViewDelegate {
     @Published var caption:String
     let id=UUID().uuidString
     var pinned=false
+    private(set) var retired=false
     private var socket:URLSessionWebSocketTask?, reader:Task<Void,Never>?,writer:Task<Void,Never>?,cols=80,rows=24
     private var generation=UUID()
     init(api:PanelAPI,target:PanelTerminalTarget){self.api=api;self.target=target;caption=target.title}
     func start(){
+        guard !retired, !MonoLock.shared.locked else { status = .disconnected("会话已锁定或服务器凭据已改变，请重新打开终端。");return }
         guard socket==nil && status != .connecting else{return}
         generation=UUID();let gen=generation;status = .connecting
         reader=Task {
@@ -88,6 +60,7 @@ final class PanelTTYSession:NSObject,ObservableObject,TerminalViewDelegate {
         guard status == .connecting else{return};status = .connected
         await NativeActivity.beginTerminal(id:id,title:target.title)
     }
+    func retire(){retired=true;close();status = .disconnected("服务器配置已更改，请重新打开终端。")}
     func close(){generation=UUID();reader?.cancel();reader=nil;writer?.cancel();writer=nil;socket?.cancel(with:.normalClosure,reason:nil);socket=nil;status = .idle;pinned=false
         let key=id;Task {await NativeActivity.endTerminal(id:key)}
     }
@@ -112,14 +85,31 @@ final class PanelTTYSession:NSObject,ObservableObject,TerminalViewDelegate {
 @MainActor
 private final class PinnedTerminals {
     struct Key:Hashable {let server:UUID; let target:PanelTerminalTarget}
-    static let shared=PinnedTerminals();var sessions:[Key:PanelTTYSession]=[:]
+    final class WeakSession { weak var value:PanelTTYSession?;init(_ value:PanelTTYSession){self.value=value} }
+    static let shared=PinnedTerminals()
+    var sessions:[Key:PanelTTYSession]=[:]
+    private var all=[WeakSession]()
     func acquire(_ api:PanelAPI,_ target:PanelTerminalTarget)->PanelTTYSession{
         let k=Key(server:api.server.id,target:target)
-        if let prior=sessions.removeValue(forKey:k){prior.pinned=false;return prior}
-        return PanelTTYSession(api:api,target:target)
+        if let prior=sessions.removeValue(forKey:k){
+            if !prior.retired && prior.api.server.baseURL == api.server.baseURL {prior.pinned=false;return prior}
+            prior.retire()
+        }
+        let fresh=PanelTTYSession(api:api,target:target)
+        all=all.filter{$0.value != nil};all.append(WeakSession(fresh));return fresh
     }
     func pin(_ s:PanelTTYSession){let k=Key(server:s.api.server.id,target:s.target);if let old=sessions[k],old !== s{old.close()};s.pinned=true;sessions[k]=s}
+    func end(server:UUID?) {
+        let alive=all.compactMap(\.value).filter{server == nil || $0.api.server.id == server}
+        for s in alive {if server == nil {s.close()}else{s.retire()}}
+        sessions=sessions.filter{server != nil && $0.key.server != server}
+        all=all.filter{$0.value != nil && (server == nil || $0.value?.api.server.id != server)}
+    }
     func available(_ server:UUID)->[PanelTerminalTarget]{sessions.keys.filter{$0.server==server}.map(\.target).sorted{$0.title<$1.title}}
+}
+@MainActor enum NativeTerminalSessions {
+    static func end(server:UUID){PinnedTerminals.shared.end(server:server)}
+    static func endAll(){PinnedTerminals.shared.end(server:nil)}
 }
 private struct PanelTerminalView:UIViewRepresentable {
     let tty:PanelTTYSession

@@ -19,6 +19,7 @@ PY
 )
 export DEVELOPER_DIR="$XCODE_PATH"
 xcodebuild -version; xcodebuild -showsdks
+python3 Tools/surface_map.py --check
 xcodegen generate --spec project.yml
 common=(-project MonoNative.xcodeproj -scheme MonoNative -derivedDataPath "$PWD/out/dd")
 mkdir -p out
@@ -42,6 +43,8 @@ PY
 xcrun simctl boot "$SIM" || true
 xcrun simctl bootstatus "$SIM" -b
 xcodebuild "${common[@]}" -destination "platform=iOS Simulator,id=$SIM" -parallel-testing-enabled NO -resultBundlePath "$PWD/out/NativeTests.xcresult" test | tee out/tests.log
+# Preserve UI evidence as individual reviewable images as well as the full result bundle.
+xcrun xcresulttool export attachments --path "$PWD/out/NativeTests.xcresult" --output-path "$PWD/out/screens" || true
 xcodebuild "${common[@]}" -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build | tee out/device.log
 mkdir -p out/Payload
 ditto out/dd/Build/Products/Release-iphoneos/MonoNative.app out/Payload/MonoNative.app

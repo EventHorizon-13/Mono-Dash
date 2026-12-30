@@ -1,15 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
-struct RemoteProgress {
-    let name:String,total:Int64,written:Int64,ratio:Double
-    init(_ d:[String:Any]){
-        name=d["name"] as? String ?? ""
-        total=(d["total"] as? NSNumber)?.int64Value ?? 0
-        written=(d["written"] as? NSNumber)?.int64Value ?? 0
-        let percent=(d["percent"] as? NSNumber)?.doubleValue
-        ratio=min(1,max(0,percent.map{$0/100} ?? (total>0 ? Double(written)/Double(total):0)))
-    }
-}
 extension FileDesk {
     func remoteProgress(keys:[String],yield:@escaping @MainActor ([String:RemoteProgress])->Void) async throws {
         guard !keys.isEmpty else{return}

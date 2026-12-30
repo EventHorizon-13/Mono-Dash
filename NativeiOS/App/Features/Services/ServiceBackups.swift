@@ -8,8 +8,8 @@ struct ServiceBackups:View{
     var target:SvcData{["type":type,"name":name,"detailName":detail]}
     var body:some View{
         List{Section{NavigationLink("创建备份"){SvcEditor("创建备份",[SvcField("description","备注"),SvcField("secret","备份密码（可留空）",.secret)],confirm:"备份 \(name) / \(detail)。"){v in let id=UUID().uuidString;var b=v.merging(target){_,n in n};b["taskID"]=id;b["args"]=[String]();_=try await api.request("POST","/api/v2/backups/backup",body:b,query:["operateNode":"local"]);lastTask=id}}
-            NavigationLink("备份记录"){SvcPaged("备份记录",api,"/api/v2/backups/record/search",headline:["fileName","id"],sub:["status","createdAt"],body:{p,s in target.merging(["page":p,"pageSize":30,"info":s]){_,n in n}}){r in ServiceBackupRecord(api:api,target:target,r:r,onTask:{lastTask=$0})}}
-            if type != "app"{NavigationLink("从备份文件导入"){ImportServiceBackup(api:api,type:type,name:name,detail:detail,onTask:{lastTask=$0})}}
+            NavigationLink("备份记录"){SvcPaged("备份记录",api,"/api/v2/backups/record/search",headline:["fileName","id"],sub:["status","createdAt"],query:["operateNode":"local"],body:{p,s in target.merging(["page":p,"pageSize":30,"info":s]){_,n in n}}){r in ServiceBackupRecord(api:api,target:target,r:r,onTask:{lastTask=$0})}}
+            if type != "app" && !detail.isEmpty{NavigationLink("从备份文件导入"){ImportServiceBackup(api:api,type:type,name:name,detail:detail,onTask:{lastTask=$0})}}
         };if let lastTask{NavigationLink("查看最近操作日志"){OpTaskLog(api:api,id:lastTask)}}}.navigationTitle("备份与恢复")
     }
 }

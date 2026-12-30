@@ -21,7 +21,7 @@ import WidgetKit
                 if ids[tag] == nil { sequence += 1; ids[tag] = sequence }
                 guard let id = ids[tag] else { continue }
                 let secure = server.baseURL.scheme == "https"
-                records.append(["id": id, "name": server.name, "displayName": server.name, "host": host,
+                records.append(["id": id, "profileID": server.id.uuidString, "name": server.name, "displayName": server.name, "host": host,
                     "port": server.baseURL.port ?? (secure ? 443 : 80), "urlString": server.baseURL.absoluteString,
                     "isHttps": secure, "allowInsecureConnections": false, "sortIndex": i])
                 if let key = try? store.key(for: server.id) {

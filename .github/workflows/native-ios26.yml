@@ -5,11 +5,13 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: mono-native-ios26-test
+  group: mono-native-ios26-compatibility
   cancel-in-progress: true
 jobs:
   simulator-and-device:
-    runs-on: macos-26
+    # Apple's iOS 26 SDK and Simulator are selected and asserted in ci.sh,
+    # independently of the macOS host version. Keep the 26-only target.
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -26,6 +28,7 @@ jobs:
             NativeiOS/out/tests.log
             NativeiOS/out/device.log
             NativeiOS/out/fixture.log
+            NativeiOS/out/screens/
           if-no-files-found: warn
           retention-days: 7
       - name: Unsigned test build (not a Release)

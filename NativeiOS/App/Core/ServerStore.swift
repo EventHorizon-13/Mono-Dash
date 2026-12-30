@@ -3,6 +3,8 @@ import Foundation
 import Combine
 import Security
 
+extension Notification.Name { static let panelCredentialsChanged = Self("MonoDash.PanelCredentialsChanged") }
+
 enum ProfileError: LocalizedError {
     case keychain(OSStatus), invalidProfile, missingKey, unavailable
     var errorDescription: String? {
@@ -63,10 +65,11 @@ struct ProfileKeychain {
         entry.baseURL = try PanelAPI.endpoint(entry.baseURL.absoluteString)
         guard !entry.name.isEmpty, !clean.isEmpty else { throw ProfileError.invalidProfile }
         let old = try keys.get(entry.id)
+        let closesExisting = servers.contains(where:{$0.id == entry.id && ($0.baseURL != entry.baseURL || old != clean)})
         var all = servers
         if let idx = all.firstIndex(where:{$0.id == entry.id}) { all[idx] = entry } else { all.append(entry) }
         try keys.put(clean,for:entry.id)
-        do { try persist(all) } catch { try keys.put(old,for:entry.id); throw error }
+        do { try persist(all); if closesExisting { invalidateConnection(entry.id) } } catch { try keys.put(old,for:entry.id); throw error }
     }
     func importMetadata(_ server:PanelServer, key:String?) throws {
         var item=server; item.name=item.name.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -77,12 +80,16 @@ struct ProfileKeychain {
         let next = (raw?.isEmpty == false) ? raw : ((existing?.baseURL == item.baseURL) ? old:nil)
         var list=servers; if let index=list.firstIndex(where:{$0.id == item.id}) {list[index]=item}else{list.append(item)}
         try keys.put(next,for:item.id)
-        do{try persist(list)}catch{try keys.put(old,for:item.id);throw error}
+        do{try persist(list);if existing != nil && (old != next || existing?.baseURL != item.baseURL){invalidateConnection(item.id)}}catch{try keys.put(old,for:item.id);throw error}
     }
     func key(for id:UUID) throws -> String { guard let k = try keys.get(id) else { throw ProfileError.missingKey }; return k }
     func remove(_ id:UUID) throws {
         let old = try keys.get(id); try keys.put(nil,for:id)
-        do { try persist(servers.filter{$0.id != id}) } catch { try keys.put(old,for:id); throw error }
+        do { try persist(servers.filter{$0.id != id});invalidateConnection(id) } catch { try keys.put(old,for:id); throw error }
+    }
+    private func invalidateConnection(_ id:UUID) {
+        NativeTerminalSessions.end(server:id)
+        NotificationCenter.default.post(name:.panelCredentialsChanged,object:id)
     }
     func reorder(from:IndexSet,to:Int) throws {
         guard !from.isEmpty,to >= 0,to <= servers.count, from.allSatisfy({servers.indices.contains($0)}) else { return }

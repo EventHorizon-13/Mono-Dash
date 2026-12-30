@@ -26,7 +26,7 @@
 	<string>$(AppIdentifierPrefix)$(MONO_APP_IDENTIFIER).widget</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<key>NSAllowsArbitraryLoads</key>
+		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
 	<key>NSExtension</key>

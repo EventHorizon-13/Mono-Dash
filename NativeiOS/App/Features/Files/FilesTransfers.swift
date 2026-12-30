@@ -3,33 +3,6 @@ import Foundation
 import SwiftUI
 import QuickLook
 
-enum FileTransferWire {
-    static let singleLimit = 10 * 1024 * 1024, chunkSize = 5 * 1024 * 1024
-    static func multipart(_ bytes: Data, name: String, directory: String, index: Int, chunks: Int, chunked: Bool, boundary: String) throws -> Data {
-        let name = try FilePaths.leaf(name)
-        var data = Data()
-        func line(_ s: String) { data.append(Data((s + "\r\n").utf8)) }
-        var fields = [("path",directory),("overwrite","false")]
-        if chunked { fields += [("filename",name),("chunkIndex","\(index)"),("chunkCount","\(chunks)")] }
-        for (key, value) in fields {
-            line("--" + boundary); line("Content-Disposition: form-data; name=\"\(key)\""); line(""); line(value)
-        }
-        let safe = name.replacingOccurrences(of:"\\",with:"\\\\").replacingOccurrences(of:"\"",with:"\\\"")
-        line("--" + boundary); line("Content-Disposition: form-data; name=\"\(chunked ? "chunk" : "file")\"; filename=\"\(safe)\"")
-        line("Content-Type: application/octet-stream"); line(""); data.append(bytes); line(""); line("--" + boundary + "--")
-        return data
-    }
-    static func validate(_ response: URLResponse, uploadJSON: Data? = nil) throws {
-        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        guard (200..<300).contains(http.statusCode) else { throw FileDeskError.message("服务器返回 HTTP \(http.statusCode)") }
-        if let data = uploadJSON, !data.isEmpty {
-            guard let value = try JSONSerialization.jsonObject(with:data) as? [String:Any], let code = value["code"] as? Int else {
-                throw FileDeskError.message("服务器没有确认上传成功")
-            }
-            if code != 200 { throw FileDeskError.message(value["message"] as? String ?? "上传出错（\(code)）") }
-        }
-    }
-}
 // On-device handoffs use an isolated directory per file; never overwrite the user's documents.
 struct DownloadedPanelFile: Identifiable { let id = UUID(); let url: URL }
 private final class TransferMeter: NSObject, URLSessionDownloadDelegate, URLSessionTaskDelegate, @unchecked Sendable {

@@ -17,6 +17,14 @@ final class PreferencesTests:XCTestCase {
         XCTAssertFalse(String(decoding:scrubbed,as:UTF8.self).contains("synthetic-not-a-key"))
         XCTAssertNil(try NativeSnapshot.read(scrubbed).servers.first?.apiKey)
     }
+    func testLocalArrayMigrationKeepsStableIdentity() throws {
+        let raw=Data(#"[{"id":2,"host":"legacy.invalid","port":9999,"isHttps":true,"name":"Legacy"}]"#.utf8)
+        let first=try NativeSnapshot.readPortable(raw),again=try NativeSnapshot.readPortable(raw)
+        XCTAssertEqual(first.servers.first?.id,again.servers.first?.id)
+        XCTAssertEqual(first.servers.first?.url?.host,"legacy.invalid")
+        XCTAssertNil(first.servers.first?.apiKey)
+        XCTAssertThrowsError(try NativeSnapshot.read(raw)) // local JSON cannot replace a remote vault.
+    }
     func testTombstoneWinsTieAndNewerResurrectionSurvives() {
         let base=NativeSnapshot(updatedAt:t0,servers:[upstreamRow(t0)],tombstones:[:])
         let gone=NativeSnapshot(updatedAt:t0,servers:[],tombstones:[id:t0])

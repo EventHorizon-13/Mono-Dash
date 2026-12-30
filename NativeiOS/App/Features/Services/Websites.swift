@@ -15,7 +15,11 @@ enum WebWire {
     }
     static func site(_ data:SvcData,kind:String)throws->SvcData{
         var v=data;let alias=SvcValues.text(v["alias"]);let gid=SvcValues.int(v["webSiteGroupID"])
-        v["webSiteGroupId"]=gid;v["webSiteGroupID"]=gid;v["type"]=kind;v["taskID"]=UUID().uuidString;v["runtimeType"]="php";v["proxyType"]="tcp";v["appType"]="installed";v["primaryDomain"]="";v["otherDomains"]="";v["enableSSL"]=false;v["createDb"]=false;v["enableFtp"]=false
+        v["webSiteGroupId"]=gid;v["webSiteGroupID"]=gid;v["type"]=kind;v["taskID"]=UUID().uuidString;v["runtimeType"]="php";v["proxyType"]=v["proxyType"] ?? "tcp";v["appType"]="installed";v["primaryDomain"]="";v["otherDomains"]="";v["enableSSL"]=v["enableSSL"] ?? false;v["createDb"]=v["createDb"] ?? false;v["enableFtp"]=v["enableFtp"] ?? false
+        if v["enableSSL"] as? Bool==true { guard SvcValues.int(v["websiteSSLID"])>0 else{throw SvcProblem("需要选择用于网站的证书。")};v["websiteSSLID"]=SvcValues.int(v["websiteSSLID"]);v["acmeAccountID"]=SvcValues.int(v["acmeAccountID"]) }
+        if v["enableFtp"] as? Bool==true { guard !SvcValues.text(v["ftpUser"]).isEmpty,!SvcValues.text(v["ftpPassword"]).isEmpty else{throw SvcProblem("请输入 FTP 账户名和密码。")};v["ftpPassword"]=DBWire.encoded(SvcValues.text(v["ftpPassword"])) }
+        if v["createDb"] as? Bool==true { for key in ["dbName","dbUser","dbPassword","dbHost"] where SvcValues.text(v[key]).isEmpty { throw SvcProblem("请补全关联数据库参数。") } }
+        
         if kind=="stream"{v["domains"]=[SvcData]();v["name"]=alias;let specs=SvcValues.lines(SvcValues.text(v.removeValue(forKey:"targets")));guard !specs.isEmpty else{throw SvcProblem("至少填写一个上游服务。")};v["servers"]=specs.map{["server":$0,"weight":1,"maxFails":1,"maxConns":0,"failTimeout":30,"failTimeoutUnit":"s","flag":""] as SvcData}}
         else{let p=SvcValues.int(v.removeValue(forKey:"listen"));let domains=SvcValues.lines(SvcValues.text(v.removeValue(forKey:"domainsText")));guard !domains.isEmpty else{throw SvcProblem("至少填写一个域名。")};v["domains"]=try domains.map{try domain($0,p)};if let id=v["runtimeID"]{v["runtimeID"]=SvcValues.int(id)}}
         return v
@@ -34,17 +38,28 @@ struct WebsiteHome:View{
 }
 struct WebsiteCreator:View{
     let api:PanelAPI,kind:String
-    var body:some View{SvcFetch(load:{let groups=try await WebWire.groups(api);var row:SvcData=["groups":groups];if kind=="runtime"{row["runtimes"]=SvcValues.rows(try await api.request("POST","/api/v2/runtimes/search",body:["page":1,"pageSize":200,"type":"php"]))};return row}){v in
+    var body:some View{SvcFetch(load:{let groups=try await WebWire.groups(api);var row:SvcData=["groups":groups];if kind != "stream",let certs=try? await api.request("POST",WebWire.base+"/ssl/search",body:["page":1,"pageSize":200,"orderBy":"expire_date","order":"ascending"]){row["certs"]=SvcValues.rows(certs)};if kind=="runtime"{row["runtimes"]=SvcValues.rows(try await api.request("POST","/api/v2/runtimes/search",body:["page":1,"pageSize":200,"type":"","status":"Running"]));if let dbs=try? await api.request("GET",DBWire.base+"/db/list/mysql,mariadb,postgresql"){row["dbs"]=SvcValues.rows(dbs)}};return row}){v in
         let d=v as? SvcData ?? [:],groups=d["groups"] as? [SvcData] ?? []
-        let fields=makeFields(groups:groups,runtimes:d["runtimes"] as? [SvcData] ?? [])
-        SvcEditor("新建网站",fields){v in _=try await api.request("POST",WebWire.base,body:try WebWire.site(v,kind:kind))}
+        let fields=makeFields(groups:groups,runtimes:d["runtimes"] as? [SvcData] ?? [],certs:d["certs"] as? [SvcData] ?? [],dbs:d["dbs"] as? [SvcData] ?? [])
+        SvcEditor("新建网站",fields){v in _=try await api.request("POST",WebWire.base,body:try makeBody(v,d))}
     }}
-    func makeFields(groups:[SvcData],runtimes:[SvcData])->[SvcField]{
+    func makeBody(_ v:SvcData,_ options:SvcData)throws->SvcData{var input=v
+        if input["createDb"] as? Bool==true,let db=(options["dbs"] as? [SvcData])?.first(where:{SvcValues.text($0["database"])==SvcValues.text(input["dbHost"])}){input["dbType"]=SvcValues.text(db["type"])}
+        if input["enableSSL"] as? Bool==true,let cert=(options["certs"] as? [SvcData])?.first(where:{SvcValues.int($0["id"])==SvcValues.int(input["websiteSSLID"])}){input["acmeAccountID"]=SvcValues.int(cert["acmeAccountId"])}
+        return try WebWire.site(input,kind:kind)
+    }
+    func makeFields(groups:[SvcData],runtimes:[SvcData],certs:[SvcData],dbs:[SvcData])->[SvcField]{
         let gr=WebWire.options(groups,title:["name"]);var fs=[SvcField("alias","网站标识",.text,"",true),SvcField("webSiteGroupID","网站组",.choices(gr),gr.first?.1 ?? "1",true)]
         if kind=="stream"{fs += [SvcField("streamPorts","监听端口",.text,"",true),SvcField("udp","UDP 转发",.toggle),SvcField("targets","上游（每行一个地址:端口）",.longText,"",true),SvcField("algorithm","负载均衡",.choice(["default","least_conn","ip_hash"]),"default")]}
         else{fs += [SvcField("domainsText","域名（每行一个）",.longText,"",true),SvcField("listen","监听端口",.number,"80",true),SvcField("IPV6","IPv6",.toggle)]
             if kind=="static"{fs.append(SvcField("siteDir","网站目录"))};if kind=="proxy"{fs.append(SvcField("proxy","目标 URL",.text,"http://",true))}
-            if kind=="runtime"{let rr=WebWire.options(runtimes,title:["name"]);fs.append(SvcField("runtimeID","PHP 运行环境",.choices(rr),rr.first?.1 ?? "",true));fs.append(SvcField("port","应用端口",.number,"9000",true))}
+            if kind=="runtime"{let rr=WebWire.options(runtimes,title:["name"]);fs.append(SvcField("runtimeID","运行环境",.choices(rr),rr.first?.1 ?? "",true));fs.append(SvcField("port","应用端口",.number,"9000",true))}
+            let cs=WebWire.options(certs,title:["primaryDomain","description"])
+            fs += [SvcField("enableSSL","同时启用 HTTPS",.toggle),SvcField("websiteSSLID","证书",.choices(cs),cs.first?.1 ?? "",true,when:"enableSSL")]
+            if kind=="static" || kind=="runtime"{fs += [SvcField("enableFtp","创建 FTP 账户",.toggle),SvcField("ftpUser","FTP 用户",.text,"",true,when:"enableFtp"),SvcField("ftpPassword","FTP 密码",.secret,"",true,when:"enableFtp")]}
+            if kind=="runtime"{let databaseChoices=dbs.map{(SvcValues.text($0["database"])+" · "+SvcValues.text($0["type"]),SvcValues.text($0["database"]))}
+                fs += [SvcField("proxyType","连接方式",.choice(["tcp","unix"]),"tcp"),SvcField("createDb","创建关联数据库",.toggle),SvcField("dbHost","实例",.choices(databaseChoices),databaseChoices.first?.1 ?? "",true,when:"createDb"),SvcField("dbName","数据库名称",.text,"",true,when:"createDb"),SvcField("dbUser","数据库用户",.text,"",true,when:"createDb"),SvcField("dbPassword","数据库密码",.secret,"",true,when:"createDb"),SvcField("dbFormat","数据库编码",.text,"utf8mb4",true,when:"createDb")]
+            }
         };fs.append(SvcField("remark","备注"));return fs
     }
 }
@@ -62,6 +77,7 @@ struct WebsiteDetail:View{
     var body:some View{SvcFetch(load:{try await api.request("GET",WebWire.base+"/\(id)")}){v in let r=v as? SvcData ?? [:]
         List{
             Section{SvcFacts(r,[("primaryDomain","主域名"),("alias","标识"),("status","状态"),("type","类型"),("protocol","协议"),("remark","备注"),("siteDir","运行目录")]);NavigationLink("基本属性"){WebsiteProperties(api:api,id:id,r:r)}}
+            if let path=r["sitePath"] as? String,path.hasPrefix("/"){NavigationLink("打开网站目录"){FilesHome(api:api,initialPath:path)}}
             Section("访问"){NavigationLink("域名与端口"){SiteDomains(api:api,id:id)};NavigationLink("HTTPS"){SiteHTTPS(api:api,id:id)};NavigationLink("目录与权限"){SiteDirectory(api:api,id:id)};NavigationLink("默认文档"){SiteIndex(api:api,id:id)};NavigationLink("反向代理"){SiteRules(api:api,id:id,proxy:true)};NavigationLink("重定向"){SiteRules(api:api,id:id,proxy:false)};NavigationLink("伪静态"){SiteRewrite(api:api,id:id)}}
             Section("安全与配置"){NavigationLink("访问控制"){SiteAuth(api:api,id:id)};NavigationLink("跨域访问"){SiteOptions(api:api,id:id,kind:"cors")};NavigationLink("真实 IP"){SiteOptions(api:api,id:id,kind:"realip")};NavigationLink("防盗链"){SiteOptions(api:api,id:id,kind:"leech")};NavigationLink("流量限制"){SiteLimits(api:api,id:id)};NavigationLink("OpenResty 配置文件"){SiteConfig(api:api,id:id)};NavigationLink("关联资源"){WebsiteResources(api:api,id:id,siteType:SvcValues.text(r["type"]))}}
             Section("日志"){ForEach(["access.log","error.log"],id:\.self){n in NavigationLink(n){SiteLogs(api:api,id:id,file:n)}}}
@@ -107,10 +123,10 @@ struct SiteConfig:View{
 struct SiteLogs:View{
     let api:PanelAPI,id:Int,file:String
     @State private var page=1
-    var body:some View{SvcFetch(load:{try await api.request("POST","/api/v2/files/read/website",body:["id":id,"name":file,"type":"website","page":page,"pageSize":200,"latest":true])}){v in let d=v as? SvcData ?? [:],lines=d["lines"] as? [String] ?? []
+    var body:some View{SvcFetch(load:{try await SvcCompatibility.fileLog(api,type:"website",id:id,name:file,page:page,pageSize:200)}){v in let d=v as? SvcData ?? [:],lines=d["lines"] as? [String] ?? []
         List{Section("记录"){if lines.isEmpty{Text("没有记录")};ForEach(lines.indices,id:\.self){Text(lines[$0]).font(.system(.footnote,design:.monospaced)).textSelection(.enabled)}};Section{
             if page>1{Button("上一页"){page-=1}};if page*200 < SvcValues.int(d["totalLines"]) {Button("下一页"){page+=1}}
-            ForEach(["enable","disable","delete"],id:\.self){op in SvcAction(op=="enable" ? "启用日志":op=="disable" ? "停用日志":"清空日志",detail:file,destructive:op=="delete"){_=try await api.request("POST",WebWire.base+"/log/operate",body:["id":id,"operate":op,"logType":file])}}
+            ForEach(["enable","disable","delete"],id:\.self){op in SvcAction(op=="enable" ? "启用日志":op=="disable" ? "停用日志":"清空日志",detail:file,destructive:op=="delete"){_=try await SvcCompatibility.tryRoute(api,"POST",WebWire.base+"/log/operate",WebWire.base+"/log",body:["id":id,"operate":op,"logType":file])}}
         }}.navigationTitle(file)
     }.id(page)}
 }

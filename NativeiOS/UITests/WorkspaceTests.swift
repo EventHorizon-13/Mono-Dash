@@ -14,12 +14,33 @@ final class WorkspaceTests:XCTestCase {
         let row=app.staticTexts["Mono CI"];XCTAssertTrue(row.waitForExistence(timeout:18),"Server validation: \(app.debugDescription)")
         row.tap()
         XCTAssertTrue(app.buttons["workspace.exit"].waitForExistence(timeout:7))
+        XCTAssertTrue(app.staticTexts["Mono CI Host"].firstMatch.waitForExistence(timeout:12),"Dashboard must show the signed server response")
+        screenshot(app,"native-dashboard")
         let more=app.tabBars.buttons["更多"];XCTAssertTrue(more.exists);more.tap()
         XCTAssertTrue(app.buttons["route.apps"].waitForExistence(timeout:6) || app.descendants(matching:.any)["route.apps"].firstMatch.exists)
         screenshot(app,"native-more-light")
+        let diskRoute=app.descendants(matching:.any)["route.disks"].firstMatch
+        for _ in 0..<5 { if diskRoute.exists && diskRoute.isHittable { break }; app.swipeUp() }
+        XCTAssertTrue(diskRoute.isHittable);diskRoute.tap()
+        XCTAssertTrue(app.staticTexts["fixture-disk"].firstMatch.waitForExistence(timeout:10),"No storage response")
         app.tabBars.buttons["文件"].tap()
         let file=app.staticTexts["fixture.txt"].firstMatch;XCTAssertTrue(file.waitForExistence(timeout:12),"No fixture response in file browser: \(app.debugDescription)")
         screenshot(app,"native-files")
+        file.tap()
+        let editor=app.textViews["文件内容"].firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout:10),"Native text editor did not load")
+        XCTAssertEqual(editor.value as? String,"Fixture file.","Must read file content, not just metadata")
+        app.buttons["关闭"].firstMatch.tap()
+        app.tabBars.buttons["更多"].tap()
+        if app.navigationBars["磁盘"].exists { app.navigationBars.buttons.element(boundBy:0).tap() }
+        let terminal=app.descendants(matching:.any)["route.terminal"].firstMatch
+        for _ in 0..<5 { if terminal.exists && terminal.isHittable{break};app.swipeDown() }
+        XCTAssertTrue(terminal.isHittable);terminal.tap()
+        let banner=app.navigationBars["Mono PTY Fixture"]
+        XCTAssertTrue(banner.waitForExistence(timeout:15),"The signed URLSession WebSocket must deliver the fixture's OSC title to native SwiftTerm. \(app.debugDescription)")
+        screenshot(app,"native-terminal")
+        app.buttons["终端选项"].tap();app.buttons["断开连接"].firstMatch.tap();app.buttons["断开"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["连接终端"].waitForExistence(timeout:6),"A closed socket must return the native terminal to idle")
         app.terminate();app.launch();XCTAssertTrue(app.staticTexts["Mono CI"].waitForExistence(timeout:8),"Connection did not survive relaunch")
     }
     private func screenshot(_ app:XCUIApplication,_ name:String) {

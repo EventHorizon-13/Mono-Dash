@@ -29,9 +29,25 @@ enum SvcFieldKind {
     case text, secret, number, longText, toggle, choice([String]), choices([(String,String)])
 }
 struct SvcField: Identifiable {
-    let id:String; let title:String; let kind:SvcFieldKind; let initial:String; let required:Bool
-    init(_ id:String,_ title:String,_ kind:SvcFieldKind = .text,_ initial:String="",_ required:Bool=false){
-        self.id=id;self.title=title;self.kind=kind;self.initial=initial;self.required=required
+    let id:String; let title:String; let kind:SvcFieldKind; let initial:String; let required:Bool; let visibleWhen:String?
+    init(_ id:String,_ title:String,_ kind:SvcFieldKind = .text,_ initial:String="",_ required:Bool=false, when:String?=nil){
+        self.id=id;self.title=title;self.kind=kind;self.initial=initial;self.required=required;self.visibleWhen=when
+    }
+}
+enum SvcCompatibility {
+    // Only retry an alternate endpoint when the route itself does not exist.
+    // Never repeat a mutation after timeout, auth error or validation error.
+    static func tryRoute(_ api:PanelAPI,_ method:String,_ first:String,_ fallback:String,body:SvcData) async throws -> Any {
+        do { return try await api.request(method,first,body:body) }
+        catch let e as PanelAPIError {
+            guard e.status == 404 || e.status == 405 else {throw e}
+            return try await api.request(method,fallback,body:body)
+        }
+    }
+    static func fileLog(_ api:PanelAPI,type:String,id:Int,name:String="",page:Int=1,pageSize:Int=500,latest:Bool=true,extra:SvcData=[:]) async throws -> Any {
+        var b=extra;b["type"]=type;b["id"]=id;b["page"]=page;b["pageSize"]=pageSize;b["latest"]=latest;b["taskID"]=""
+        if !name.isEmpty { b["name"]=name }
+        return try await tryRoute(api,"POST","/api/v2/files/read/"+SvcValues.path(type),"/api/v2/files/read",body:b)
     }
 }
 struct SvcEditor: View {
@@ -60,14 +76,14 @@ struct SvcEditor: View {
     private func numberKind(_ f:SvcField)->Bool{if case .number=f.kind{return true};return false}
     private func encoded() throws -> SvcData {
         var result=SvcData()
-        for f in fields {let s=values[f.id] ?? ""
+        for f in fields {if let condition=f.visibleWhen,values[condition] != "true"{continue};let s=values[f.id] ?? ""
             if f.required && s.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {throw SvcProblem("请填写「\(f.title)」。")}
             switch f.kind {case .number: if !s.isEmpty { guard let n=Int(s) else {throw SvcProblem("「\(f.title)」需要整数。")};result[f.id]=n}
             case .toggle: result[f.id]=s=="true";default: result[f.id]=s }
         };return result
     }
     var body:some View {
-        Form { ForEach(fields){ control($0) }
+        Form { ForEach(fields){f in if f.visibleWhen==nil || values[f.visibleWhen ?? ""]=="true"{control(f)} }
             if let error { Text(error).foregroundStyle(.red) }
             Button { do{_=try encoded();confirmOpen=true}catch{self.error=error.localizedDescription} } label:{if busy {ProgressView()}else{ Text("提交") }}.disabled(busy)
         }.navigationTitle(title).navigationBarTitleDisplayMode(.inline)
@@ -97,14 +113,14 @@ struct SvcFetch<Content:View>:View {
     }
 }
 struct SvcPaged<Detail:View>:View{
-    let title:String,api:PanelAPI,path:String,makeBody:(Int,String)->SvcData,headline:[String],sub:[String],detail:(SvcData)->Detail
+    let title:String,api:PanelAPI,path:String,query:[String:String],makeBody:(Int,String)->SvcData,headline:[String],sub:[String],detail:(SvcData)->Detail
     @State private var rows:[SvcData]=[],page=1, more=false, busy=false, q="",error:String?
     @State private var generation=UUID()
-    init(_ title:String,_ api:PanelAPI,_ path:String,headline:[String],sub:[String]=[],body:@escaping (Int,String)->SvcData={p,s in ["page":p,"pageSize":30,"info":s]},@ViewBuilder detail:@escaping(SvcData)->Detail){self.title=title;self.api=api;self.path=path;self.headline=headline;self.sub=sub;self.makeBody=body;self.detail=detail}
+    init(_ title:String,_ api:PanelAPI,_ path:String,headline:[String],sub:[String]=[],query:[String:String]=[:],body:@escaping (Int,String)->SvcData={p,s in ["page":p,"pageSize":30,"info":s]},@ViewBuilder detail:@escaping(SvcData)->Detail){self.title=title;self.api=api;self.path=path;self.headline=headline;self.sub=sub;self.query=query;self.makeBody=body;self.detail=detail}
     private func fetch(_ next:Int)async{
         if next>1 && busy{return};let g=UUID();generation=g;busy=true;error=nil
         defer{if generation==g {busy=false}}
-        do{let val=try await api.request("POST",path,body:makeBody(next,q));try Task.checkCancellation();guard generation==g else{return}
+        do{let val=try await api.request("POST",path,body:makeBody(next,q),query:query);try Task.checkCancellation();guard generation==g else{return}
             let items=SvcValues.rows(val);let total=(val as? SvcData)?["total"] as? Int
             rows=next==1 ? items:rows+items;page=next;more=total.map{rows.count<$0 && !items.isEmpty} ?? (items.count==30)
         }catch is CancellationError{}catch{if generation==g { self.error=error.localizedDescription }}

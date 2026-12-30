@@ -11,7 +11,8 @@ private final class NoDAVRedirect: NSObject, URLSessionTaskDelegate {
 }
 struct NativeDAV {
     let target: URL; let root: URL; let username: String; let password: String
-    init(base: String, path: String, username: String, password: String) throws {
+    private let sessionConfiguration: () -> URLSessionConfiguration
+    init(base: String, path: String, username: String, password: String, sessionConfiguration: @escaping () -> URLSessionConfiguration = { .ephemeral }) throws {
         guard let c = URLComponents(string: base), let baseURL = c.url, c.scheme?.lowercased() == "https",
               c.host != nil, c.user == nil, c.password == nil, c.query == nil, c.fragment == nil else {
             throw NativePreferenceError.reason("请填写 HTTPS WebDAV 根地址，不要在地址内填写密码。")
@@ -19,14 +20,14 @@ struct NativeDAV {
         let parts = path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
         guard !parts.isEmpty, parts.allSatisfy({ ![".",".."].contains($0) && !$0.contains("\\") && !$0.contains("%") }) else { throw NativePreferenceError.reason("同步文件路径无效。") }
         root = baseURL; target = parts.reduce(baseURL) { $0.appendingPathComponent($1) }
-        self.username = username; self.password = password
+        self.username = username; self.password = password; self.sessionConfiguration=sessionConfiguration
     }
     func request(_ method: String, at url: URL, body: Data? = nil, condition: (String,String)? = nil) async throws -> (Data,HTTPURLResponse) {
         var r = URLRequest(url:url); r.timeoutInterval=30; r.httpMethod=method; r.httpBody=body
         if !username.isEmpty { r.setValue("Basic " + Data("\(username):\(password)".utf8).base64EncodedString(), forHTTPHeaderField:"Authorization") }
         if body != nil { r.setValue("application/json; charset=utf-8", forHTTPHeaderField:"Content-Type") }
         if let (key,value)=condition { r.setValue(value,forHTTPHeaderField:key) }
-        let config = URLSessionConfiguration.ephemeral; config.urlCredentialStorage=nil; config.httpCookieStorage=nil
+        let config = sessionConfiguration(); config.urlCredentialStorage=nil; config.httpCookieStorage=nil
         let session = URLSession(configuration:config, delegate:NoDAVRedirect(), delegateQueue:nil)
         defer { session.finishTasksAndInvalidate() }
         let (bytes,res) = try await session.bytes(for:r)

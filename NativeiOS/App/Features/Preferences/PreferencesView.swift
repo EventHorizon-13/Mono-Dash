@@ -132,7 +132,7 @@ private struct MonoSyncView:View {
             Section("迁移") {
                 Button("从文件导入",systemImage:"square.and.arrow.down"){importing=true}
                 Button("导出服务器资料",systemImage:"square.and.arrow.up"){do{doc=PortableProfiles(data:try sync.export(store));exporting=true}catch{report=error.localizedDescription}}
-                Text("支持原版 WebDAV 的 data.json。导出不含密钥、请求头、密码或购买记录。").font(.footnote).foregroundStyle(.secondary)
+                Text("支持原版 WebDAV 的 data.json 和本地 servers.json。导出不含密钥、请求头、密码或购买记录。").font(.footnote).foregroundStyle(.secondary)
             }
             if let report {Text(report)}
         }.navigationTitle("同步与迁移")
@@ -141,7 +141,7 @@ private struct MonoSyncView:View {
             do {
                 let u=try result.get();let scope=u.startAccessingSecurityScopedResource();defer{if scope{u.stopAccessingSecurityScopedResource()}}
                 if let size=try u.resourceValues(forKeys:[.fileSizeKey]).fileSize,size>1_000_000 {throw NativePreferenceError.reason("文件超过 1 MB。")}
-                review=try NativeSnapshot.read(Data(contentsOf:u,options:.mappedIfSafe));importKeys=false;reviewVisible=true
+                review=try NativeSnapshot.readPortable(Data(contentsOf:u,options:.mappedIfSafe));importKeys=false;reviewVisible=true
             }catch{report=error.localizedDescription}
         }
         .sheet(isPresented:$reviewVisible,onDismiss:{review=nil}){

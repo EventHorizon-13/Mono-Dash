@@ -82,24 +82,28 @@ private struct SysCronForm:View {
         switch type{
         case "shell":
             Toggle("在容器内运行",isOn:$inContainer)
-            if inContainer{input("containerName","容器名称");input("command","执行器",["sh","ash","bash"])}else{input("executor","执行器",["bash","sh","python","python2","python3"])}
-            input("user","执行用户");input("scriptMode","脚本来源",["input","library","select"])
+            if inContainer{targets("containerName","运行容器","container",multiple:false);input("command","执行器",["sh","ash","bash"])}else{input("executor","执行器",["bash","sh","python","python2","python3"])}
+            targets("user","执行用户","user",multiple:false);input("scriptMode","脚本来源",["input","library","select"])
             if d["scriptMode"]=="library" {if let scriptError{SysNotice(message:scriptError){fetchCounter+=1}}
                 Picker("脚本库",selection:b("scriptID")){Text("请选择脚本").tag("");ForEach(scripts.indices,id:\.self){i in let s=scripts[i];Text(sysText(s["name"])).tag(sysText(s["id"],""))}}
-            }else if d["scriptMode"]=="select"{input("script","服务器脚本路径")}else{input("script","脚本",multiline:true)}
-        case "app":input("appID","应用 ID（逗号分隔）");input("exclusionRules","排除规则")
-        case "website","cutWebsiteLog":input("website","网站（逗号分隔）");if type=="website"{input("exclusionRules","排除规则")}
-        case "database":input("dbType","数据库类型",["mysql","mysql-cluster","mariadb","postgresql","postgresql-cluster","mongodb"]);input("dbName","数据库名（逗号分隔）");input("args","备份选项")
-        case "directory":Toggle("按目录备份",isOn:$dir);input("sourceDir",dir ? "服务器目录":"服务器文件（逗号分隔）");if dir{input("exclusionRules","排除规则")}
+            }else if d["scriptMode"]=="select"{input("script","服务器脚本路径");NavigationLink("浏览服务器脚本"){SysRemotePathPicker(api:api,foldersOnly:false,multi:false,value:b("script"))}}else{input("script","脚本",multiline:true)}
+        case "app":targets("appID","选择应用","app");input("exclusionRules","排除规则")
+        case "website","cutWebsiteLog":targets("website","选择网站","website",all:type=="cutWebsiteLog");if type=="website"{input("exclusionRules","排除规则")}
+        case "database":input("dbType","数据库类型",["mysql","mysql-cluster","mariadb","postgresql","postgresql-cluster","mongodb"]);targets("dbName","选择数据库","database");input("args","备份选项")
+        case "directory":Toggle("按目录备份",isOn:$dir);input("sourceDir",dir ? "服务器目录":"服务器文件（逗号分隔）");NavigationLink("浏览服务器文件"){SysRemotePathPicker(api:api,foldersOnly:dir,multi:!dir,value:b("sourceDir"))};if dir{input("exclusionRules","排除规则")}
         case "curl":input("url","URL（逗号分隔）")
-        case "snapshot":Toggle("包含容器镜像",isOn:$withImages);input("ignoreAppIDs","排除应用 ID（逗号分隔）");input("exclusionRules","排除规则")
+        case "snapshot":Toggle("包含容器镜像",isOn:$withImages);targets("ignoreAppIDs","选择要排除的应用","app");input("exclusionRules","排除规则")
         case "cleanLog":Toggle("清理网站日志",isOn:$websiteLogs)
         default:Text("此任务不需要额外参数。").foregroundStyle(.secondary)
         }
     }
     @MainActor func options()async{
-        if SysJob.backup.contains(type){do{guard let a=try await sysPath("GET","backups/options",api) as? [SysObject] else{throw SysError.shape}; accounts=a;accountError=nil}catch{if !Task.isCancelled{accountError=error.localizedDescription}}}
+        if SysJob.backup.contains(type){do{guard let a=try await sysPath("GET","backups/options",api) as? [SysObject] else{throw SysError.shape}; accounts=a.filter{sysText($0["type"]).uppercased() != "LOCAL" || selected.contains(sysInt($0["id"]) ?? -1)};accountError=nil}catch{if !Task.isCancelled{accountError=error.localizedDescription}}}
         if type=="shell"{do{guard let a=try await sysPath("GET","cronjobs/script/options",api) as? [SysObject] else{throw SysError.shape};scripts=a;scriptError=nil}catch{if !Task.isCancelled{scriptError=error.localizedDescription}}}
+    }
+    func targets(_ key:String,_ title:String,_ kind:String,multiple:Bool=true,all:Bool=false)->some View{
+        NavigationLink {SysTargetList(api:api,title:title,kind:kind,dbType:d["dbType",default:"mysql"],multiple:multiple,allowAll:all,ids:b(key))}
+        label:{ LabeledContent(title,value:d[key,default:""].isEmpty ? "选择":d[key,default:""]) }
     }
     func seed(){type=sysText(original["type"],"ntp")
         for k in SysJob.fields+["spec","name"] {d[k]=sysText(original[k],"")}

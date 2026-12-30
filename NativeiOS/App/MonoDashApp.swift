@@ -38,6 +38,9 @@ struct MonoHome: View {
             }
         }
         .task { await NativePurchase.shared.start() }
+        .onReceive(NotificationCenter.default.publisher(for:.panelCredentialsChanged)){ event in
+            if let id = event.object as? UUID, selected?.id == id { selected = nil }
+        }
         .onOpenURL { url in
             guard url.scheme?.lowercased() == "monodash", url.host == "server",
                   let id = UUID(uuidString:url.lastPathComponent), let entry = store.servers.first(where:{$0.id == id}) else { return }
@@ -190,12 +193,13 @@ private struct ProfileEditor:View {
     @Environment(\.dismiss) var dismiss
     @State private var name=""; @State private var endpoint=""; @State private var key=""
     @State private var error:String?; @State private var working=false; @State private var job:Task<Void,Never>?
+    var canReuseKey:Bool { guard let entry, let current=try? PanelAPI.endpoint(endpoint) else{return false};return current == entry.baseURL }
     var body:some View {
         Form {
             Section("连接信息"){
                 TextField("名称",text:$name).accessibilityIdentifier("edit.name")
                 TextField("https://主机名:端口",text:$endpoint).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("edit.url")
-                SecureField("API Key",text:$key).textContentType(.password).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("edit.key")
+                SecureField(canReuseKey ? "API Key（留空保留原密钥）" : "API Key",text:$key).textContentType(.password).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("edit.key")
             }
             Section {
                 Label("在 1Panel 的面板设置中启用 API，并允许此设备的 IP 访问。",systemImage:"info.circle").font(.footnote).foregroundStyle(.secondary)
@@ -207,9 +211,9 @@ private struct ProfileEditor:View {
         .navigationTitle(entry == nil ? "添加服务器":"编辑服务器").navigationBarTitleDisplayMode(.inline)
         .toolbar{
             ToolbarItem(placement:.cancellationAction){Button("取消"){ job?.cancel(); dismiss() }}
-            ToolbarItem(placement:.confirmationAction){Button("保存",action:verify).disabled(working || name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || endpoint.isEmpty || key.isEmpty).accessibilityIdentifier("edit.save")}
+            ToolbarItem(placement:.confirmationAction){Button("保存",action:verify).disabled(working || name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || endpoint.isEmpty || (key.isEmpty && !canReuseKey)).accessibilityIdentifier("edit.save")}
         }
-        .onAppear{if let entry {name=entry.name;endpoint=entry.baseURL.absoluteString;key=(try? store.key(for:entry.id)) ?? ""}}
+        .onAppear{if let entry {name=entry.name;endpoint=entry.baseURL.absoluteString}}
         .onDisappear{job?.cancel()}
     }
     private func verify(){
@@ -219,7 +223,8 @@ private struct ProfileEditor:View {
             do {
                 guard entry != nil || NativePurchase.shared.mayAdd(currentCount:store.servers.count) else {throw ProfileError.invalidProfile}
                 let server=PanelServer(id:entry?.id ?? UUID(),name:name,baseURL:try PanelAPI.endpoint(endpoint))
-                let secret=key.trimmingCharacters(in:.whitespacesAndNewlines)
+                let inputKey=key.trimmingCharacters(in:.whitespacesAndNewlines)
+                let secret = (inputKey.isEmpty && canReuseKey) ? try store.key(for:server.id) : inputKey
                 guard !secret.isEmpty else {throw ProfileError.invalidProfile}
                 let value=try await PanelAPI(server:server,key:secret).request("GET","/api/v2/dashboard/base/all/all")
                 guard let data=value as? [String:Any],data["hostname"] != nil || data["currentInfo"] != nil || data["os"] != nil else {throw PanelAPIError.invalidResponse}

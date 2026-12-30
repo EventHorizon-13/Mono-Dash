@@ -71,13 +71,13 @@ private struct SysSearch:ViewModifier {
     }
 }
 struct SysConfirmation:Identifiable {
-    let id=UUID(); let title:String; let details:String; var destructive:Bool=true; let execute:()async throws->Void
+    let id=UUID(); let title:String; let details:String; var destructive:Bool=true; let execute:@MainActor ()async throws->Void
 }
 struct SysActionState:ViewModifier {
     @Binding var pending:SysConfirmation?; @State private var working=false, failure:String?
     func body(content:Content)->some View {
         content.disabled(working)
-        .overlay { if working { ProgressView("正在提交…").padding().background(.regularMaterial,in:.rect(cornerRadius:16)) } }
+        .overlay { if working { ProgressView("正在提交…").padding().glassEffect(.regular,in:.rect(cornerRadius:16)) } }
         .alert(pending?.title ?? "",isPresented:Binding(get:{pending != nil},set:{ if !$0 {pending=nil} }),presenting:pending) { job in
             Button("取消",role:.cancel){}
             Button("确认",role:job.destructive ? .destructive : nil) { Task { @MainActor in

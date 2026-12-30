@@ -77,6 +77,7 @@ struct FileActionScreen: View {
             field("名称",$name);if ["soft","hard"].contains(createType){field("链接指向的绝对路径",$linkTarget)}
             field("八进制权限",$mode)
         }.onChange(of:createType) {_,v in mode = v == "dir" ? "755":"644"}
+        case .bundle:Section { Text("将在服务器 /tmp 下创建唯一的临时 ZIP，下载后仅清理本次临时文件，不更改原文件。可在“下载与传输”再次打开本机副本。").font(.subheadline).foregroundStyle(.secondary) }
         case .rename:Section {field("新名称",$name)}
         case .copy,.move:Section {field("目标目录（绝对路径）",$destination);Text("目标已存在时不覆盖。").font(.footnote).foregroundStyle(.secondary)}
         case .archive,.extract:Section {Picker("格式",selection:$format){ForEach(formats,id:\.self){Text($0).tag($0)}};if kind == .archive {field("压缩包名称（不含后缀）",$name)};field("目标目录",$destination);SecureField("密码（选填）",text:$secret)}
@@ -123,6 +124,7 @@ struct FileActionScreen: View {
         guard !busy else{return};busy=true;defer{busy=false};let d=store.desk, paths=files.map(\.path)
         do {
             switch kind{
+            case .bundle:dismiss();store.startBundle(files);return
             case .path:try store.openPath(destination)
             case .create:
                 let full=try FilePaths.join(store.spec.path,name);try await d.verifyAvailable(full)

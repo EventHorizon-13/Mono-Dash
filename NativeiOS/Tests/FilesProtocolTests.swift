@@ -66,6 +66,19 @@ final class FilesProtocolTests:XCTestCase {
         XCTAssertEqual(r.value(forHTTPHeaderField:"1Panel-Token"),"test-value");XCTAssertEqual(r.value(forHTTPHeaderField:"CurrentNode"),"local")
         XCTAssertThrowsError(try PanelPTY.webSocketRequest(URLRequest(url:URL(string:"file:///private/test")!)))
     }
+    func testFileDirectoryToEditorAgainstSignedHTTPFixture() async throws {
+        let cfg=URLSessionConfiguration.ephemeral
+        cfg.protocolClasses=[FilesFixtureProtocol.self]
+        let api=PanelAPI(server:PanelServer(name:"Fake",baseURL:URL(string:"https://files.invalid/prefix")!),key:"fixture-only",configuration:cfg)
+        let desk=FileDesk(api:api)
+        var search=FileSearchSpec();search.path="/srv"
+        let (files,total)=try await desk.items(search,page:1)
+        XCTAssertEqual(total,1);XCTAssertEqual(files.first?.path,"/srv/中文.txt")
+        let result=try await desk.content("/srv/中文.txt")
+        XCTAssertEqual(result,"first line\n第二行")
+        do {try await desk.verifyAvailable("/srv/中文.txt");XCTFail("Existing target should not be overwritten")}
+        catch {XCTAssertTrue(error.localizedDescription.contains("已经存在"))}
+    }
     func testShareURLUsesBasePathOnlyNoCredentialsOrServerSuppliedRedirect()throws{
         let server=PanelServer(name:"fake",baseURL:URL(string:"https://example.invalid/pre")!)
         let desk=FileDesk(api:PanelAPI(server:server,key:"test-only"))
@@ -76,3 +89,27 @@ final class FilesProtocolTests:XCTestCase {
     }
 }
 
+
+private final class FilesFixtureProtocol:URLProtocol {
+    override class func canInit(with request:URLRequest)->Bool{request.url?.host=="files.invalid"}
+    override class func canonicalRequest(for request:URLRequest)->URLRequest{request}
+    override func startLoading(){
+        let input:Data
+        if let d=request.httpBody{input=d}
+        else if let st=request.httpBodyStream{st.open();defer{st.close()};var v=[UInt8](repeating:0,count:4096),d=Data()
+            while true {let n=st.read(&v,maxLength:v.count);if n<=0{break};d.append(contentsOf:v.prefix(n))};input=d
+        }else{input=Data()}
+        let b=(try? JSONSerialization.jsonObject(with:input)) as? [String:Any] ?? [:]
+        let data:Any,code:Int
+        if request.value(forHTTPHeaderField:"1Panel-Token")==nil {data=[:];code=401}
+        else if request.url?.path=="/prefix/api/v2/files/search",b["path"] as? String == "/srv" {data=["items":[["path":"/srv/中文.txt","name":"中文.txt","size":20]],"itemTotal":1] as [String:Any];code=200}
+        else if request.url?.path=="/prefix/api/v2/files/content",b["isDetail"] as? Bool == false {data=["content":"first line\n第二行"];code=200}
+        else if request.url?.path=="/prefix/api/v2/files/check",b["withInit"] as? Bool == false {data=true;code=200}
+        else {data=[:];code=400}
+        let response=HTTPURLResponse(url:request.url!,statusCode:200,httpVersion:"HTTP/1.1",headerFields:["Content-Type":"application/json"])!
+        client?.urlProtocol(self,didReceive:response,cacheStoragePolicy:.notAllowed)
+        client?.urlProtocol(self,didLoad:(try? JSONSerialization.data(withJSONObject:["code":code,"data":data])) ?? Data())
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading(){}
+}

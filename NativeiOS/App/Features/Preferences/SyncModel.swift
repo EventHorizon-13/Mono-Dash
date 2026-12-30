@@ -44,6 +44,28 @@ struct NativeSnapshot: Codable, Equatable {
         for (k,v) in value.tombstones { guard markers[k.lowercased()] == nil else { throw NativePreferenceError.reason("删除标记重复。") }; markers[k.lowercased()] = v }
         value.tombstones = markers; return value
     }
+    /// An explicit file import may also be the upstream local servers.json array,
+    /// not a cloud snapshot. Legacy numeric ids are device-local, so derive a
+    /// repeatable local UUID from the source endpoint for rows predating syncId.
+    static func readPortable(_ data:Data) throws -> Self {
+        guard data.count <= 1_000_000 else { throw NativePreferenceError.reason("同步文件超过 1 MB。") }
+        guard var rows = try JSONSerialization.jsonObject(with:data) as? [[String:Any]] else { return try read(data) }
+        let now=stamp(Date())
+        for i in rows.indices {
+            guard let host=rows[i]["host"] as? String,let port=rows[i]["port"] as? Int else { throw NativePreferenceError.reason("旧资料缺少主机或端口。") }
+            if let s=rows[i]["syncId"] as? String, !s.isEmpty {
+                guard UUID(uuidString:s) != nil else { throw NativePreferenceError.reason("服务器标识无效。") }
+            } else {
+                let scheme=(rows[i]["isHttps"] as? Bool)==true ? "https":"http"
+                let bytes=Array(SHA256.hash(data:Data(("mono-dash/legacy/" + scheme + "://" + host.lowercased() + ":" + String(port)).utf8))).prefix(16)
+                let a=Array(bytes)
+                rows[i]["syncId"]=UUID(uuid:(a[0],a[1],a[2],a[3],a[4],a[5],(a[6]&15)|80,a[7],(a[8]&63)|128,a[9],a[10],a[11],a[12],a[13],a[14],a[15])).uuidString.lowercased()
+            }
+            if Self.date(rows[i]["updatedAt"] as? String) == nil { rows[i]["updatedAt"]=now }
+            if rows[i]["sortIndex"] as? Int == nil { rows[i]["sortIndex"]=i }
+        }
+        return try read(JSONSerialization.data(withJSONObject:["schemaVersion":1,"updatedAt":now,"servers":rows,"tombstones":[String:String]()]))
+    }
     func data() throws -> Data { let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys]; return try e.encode(self) }
     func scrub() -> Self { var copy = self; copy.servers = servers.map { $0.scrub() }; return copy }
     func merged(_ other: Self) -> Self {

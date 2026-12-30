@@ -8,10 +8,10 @@ struct SysSample:Identifiable {
 struct DashboardHome:View {
     let api:PanelAPI
     @Environment(\.scenePhase) private var phase
-    @State private var base:SysObject=[:], current:SysObject=[:], os:SysObject=[:]
+    @State private var base:SysObject=[:], current:SysObject=[:]
     @State private var history:[SysSample]=[], prev:SysObject=[:], stamp:Date?, prevStamp:Date?
     @State private var fail:String?, io="all", net="all", ios:[String]=[], nets:[String]=[], reset=0
-    @State private var running=true, serial=0, networkChart=false, interval=1
+    @State private var running=true, serial=0, networkChart=false, interval=1, fetchMillis:Int?
     var body:some View { List {
         if current.isEmpty && fail==nil { ProgressView("连接面板…") }
         if let fail { SysNotice(message:fail){reset+=1} }
@@ -19,6 +19,8 @@ struct DashboardHome:View {
             Section {
                 VStack(alignment:.leading,spacing:6) { Label(sysText(base["hostname"]),systemImage:"server.rack").font(.title2.bold())
                     Text(sysText(base["prettyDistro"] ?? base["platform"])).foregroundStyle(.secondary)
+                    if let up=sysInt(current["uptime"]),up>=0 {Text("已运行 \(up/86400) 天 \((up%86400)/3600) 小时").font(.caption).foregroundStyle(.secondary)}
+                    if let fetchMillis {Text("请求耗时 \(fetchMillis) ms").font(.caption.monospacedDigit()).foregroundStyle(.secondary)}
                     if let stamp { Text("更新于 \(stamp.formatted(date:.omitted,time:.standard))").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
                 }.padding(.vertical,5)
                 SysMetric(label:"CPU",value:sysNum(current["cpuUsedPercent"]))
@@ -98,8 +100,8 @@ struct DashboardHome:View {
         let tail=(io.addingPercentEncoding(withAllowedCharacters:esc) ?? "all")+"/"+(net.addingPercentEncoding(withAllowedCharacters:esc) ?? "all")
         do {
             if baseAlso { let data=try sysObj(await sysPath("GET","dashboard/base/"+tail,api)); try Task.checkCancellation(); guard num==serial else{return}; base=data; if current.isEmpty,let cached=data["currentInfo"] as? SysObject { current=cached } }
-            let fresh=try sysObj(await sysPath("GET","dashboard/current/"+tail,api)); try Task.checkCancellation(); guard num==serial else{return}
-            prev=current; prevStamp=stamp; let now=Date(); current=fresh; stamp=now; fail=nil
+            let began=ContinuousClock.now; let fresh=try sysObj(await sysPath("GET","dashboard/current/"+tail,api)); try Task.checkCancellation(); guard num==serial else{return}
+            let span=began.duration(to:.now).components;fetchMillis=Int(span.seconds*1000 + span.attoseconds/1_000_000_000_000_000);prev=current; prevStamp=stamp; let now=Date(); current=fresh; stamp=now; fail=nil
             history.append(SysSample(time:now,cpu:sysNum(fresh["cpuUsedPercent"]),memory:sysNum(fresh["memoryUsedPercent"]),received:counterRate("netBytesRecv"),sent:counterRate("netBytesSent")))
             if history.count>75 { history.removeFirst(history.count-75) }
         } catch { if !Task.isCancelled && num==serial {fail=error.localizedDescription} }

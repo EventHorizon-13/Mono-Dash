@@ -3,11 +3,11 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum FileSheetKind: String, Identifiable {
-    case create, rename, copy, move, archive, extract, share, permissions, details, edit, path, remote, favorites, shares, recycle, downloads
+    case bundle, create, rename, copy, move, archive, extract, share, permissions, details, edit, path, remote, favorites, shares, recycle, downloads
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .create: return "新建"; case .rename: return "重命名"; case .copy: return "复制到"; case .move:return "移动到"
+        case .bundle:return "打包下载";case .create: return "新建"; case .rename: return "重命名"; case .copy: return "复制到"; case .move:return "移动到"
         case .archive:return "压缩"; case .extract:return "解压"; case .share:return "分享文件"; case .permissions:return "权限与所有者"
         case .details:return "文件信息"; case .edit:return "编辑文本"; case .path:return "前往文件夹"; case .remote:return "远程下载"
         case .favorites:return "收藏"; case .shares:return "已分享"; case .recycle:return "回收站"; case .downloads:return "下载与传输"
@@ -32,7 +32,11 @@ final class FilesState: ObservableObject {
     @Published var transferProgress: Double = 0
     @Published var transferHistory:[String] = []
     private var page = 0, generation = UUID(), transferTask: Task<Void,Never>?
-    init(_ api: PanelAPI) { desk = FileDesk(api:api) }
+    private var deleteGeneration = UUID(), pendingDeletion: [PanelFile] = []
+    init(_ api: PanelAPI,initialPath:String) {
+        desk=FileDesk(api:api)
+        do {spec.path=try FilePaths.absolute(initialPath)}catch{self.error=error.localizedDescription}
+    }
     func load(next: Bool = false) async {
         guard !next || (!loading && rows.count < total) else { return }
         let gen = UUID(), criteria = spec, p = next ? page + 1 : 1
@@ -53,12 +57,13 @@ final class FilesState: ObservableObject {
         else if f.isText && f.size <= 2*1024*1024 {show(.edit,[f])} else {startDownload(f)}
     }
     func askDelete(_ files: [PanelFile]) async {
-        guard !files.isEmpty, !files.contains(where:{$0.path == "/"}) else{return}; target=files
+        guard !files.isEmpty, !files.contains(where:{$0.path == "/"}) else{return}; let gen = UUID(); deleteGeneration=gen
         let recycle = (try? await desk.api.request("GET","/api/v2/files/recycle/status")) as? String
+        guard gen == deleteGeneration else{return}; pendingDeletion=files
         deletePrompt = recycle == "Enable" ? "将 \(files.count) 项移到服务器回收站？" : "服务器未确认回收站已开启。删除 \(files.count) 项可能无法恢复。"
     }
     func remove() async {
-        let files=target; var completed=0
+        let files=pendingDeletion; pendingDeletion=[]; guard !files.isEmpty else{return}; var completed=0
         do {for f in files { _ = try await desk.post("/del",["path":f.path,"isDir":f.directory,"forceDelete":false]); completed += 1 }; editMode=false }
         catch { self.error="已删除 \(completed)/\(files.count) 项。\(error.localizedDescription)" }
         await load()
@@ -71,11 +76,24 @@ final class FilesState: ObservableObject {
     func startDownload(_ f: PanelFile) {
         start(f.name,direction:"download",bytes:f.size) { progress in let url = try await self.desk.download(f,progress:progress); self.preview = .init(url:url) }
     }
+    func startBundle(_ files:[PanelFile]) {
+        start("打包下载",direction:"download",bytes:0) {progress in
+            let url = try await self.desk.bundle(files,progress:progress); self.preview = .init(url:url)
+        }
+    }
     func upload(_ files:[URL]) {
         let destination=spec.path
-        start(files.count == 1 ? files[0].lastPathComponent : "\(files.count) 个文件",direction:"upload",bytes:0) { progress in
+        let sizes=files.map{ url -> Int64 in
+            let scoped=url.startAccessingSecurityScopedResource();defer{if scoped {url.stopAccessingSecurityScopedResource()}}
+            return Int64((try? url.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0)
+        }
+        let sum=sizes.reduce(0,+)
+        start(files.count == 1 ? files[0].lastPathComponent : "\(files.count) 个文件",direction:"upload",bytes:sum) { progress in
             for (index,url) in files.enumerated() {
-                try await self.desk.upload(url,to:destination) { fraction in progress((Double(index)+fraction)/Double(files.count)) }
+                let previous=sizes.prefix(index).reduce(0,+)
+                try await self.desk.upload(url,to:destination) { fraction in
+                    progress(sum>0 ? (Double(previous)+fraction*Double(sizes[index]))/Double(sum):(Double(index)+fraction)/Double(files.count))
+                }
             }; await self.load()
         }
     }
@@ -103,7 +121,7 @@ struct FilesHome: View {
     @StateObject private var state: FilesState
     @State private var search = ""
     @State private var importing = false
-    init(api:PanelAPI) { _state=StateObject(wrappedValue:FilesState(api)) }
+    init(api:PanelAPI,initialPath:String="/") { _state=StateObject(wrappedValue:FilesState(api,initialPath:initialPath)) }
     private var chosen:[PanelFile] {state.rows.filter { state.selection.contains($0.id) }}
     var body: some View {
         List {
@@ -165,6 +183,7 @@ struct FilesHome: View {
         .alert("文件操作失败",isPresented:Binding(get:{state.error != nil},set:{if !$0 {state.error=nil}})){Button("好"){state.error=nil}} message:{Text(state.error ?? "")}
     }
     @ViewBuilder private func multiMenu(_ files:[PanelFile])->some View {
+        if files.count > 1 || files.first?.directory == true {Button("打包下载",systemImage:"arrow.down.doc"){state.show(.bundle,files)}}
         Button("复制到",systemImage:"document.on.document"){state.show(.copy,files)}
         Button("移动到",systemImage:"folder"){state.show(.move,files)}
         Button("压缩",systemImage:"archivebox"){state.show(.archive,files)}

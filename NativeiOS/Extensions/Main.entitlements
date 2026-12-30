@@ -10,6 +10,7 @@
 	</array>
 	<key>keychain-access-groups</key>
 	<array>
+		<string>$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 		<string>$(AppIdentifierPrefix)$(MONO_APP_IDENTIFIER).widget</string>
 	</array>
 </dict>

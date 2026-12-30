@@ -14,7 +14,7 @@ struct SSLHome:View{
     let categories=[("ssl","证书"),("acme","ACME"),("dns","DNS"),("ca","CA")]
     var body:some View{
         VStack{Picker("分类",selection:$tab){ForEach(categories.indices,id:\.self){Text(categories[$0].1).tag(categories[$0].0)}}.pickerStyle(.segmented).padding(.horizontal)
-            SvcPaged(categories.first{$0.0==tab}?.1 ?? "证书",api,WebWire.base+"/\(tab)/search",headline:tab=="ssl" ? ["primaryDomain","description"]:["name","email","commonName"],sub:tab=="ssl" ? ["status","expireDate"]:["type","keyType"],body:SSLWire.search){r in
+            SvcPaged(categories.first{$0.0==tab}?.1 ?? "证书",api,WebWire.base+"/\(tab)/search",headline:tab=="ssl" ? ["primaryDomain","description"]:["name","email","commonName"],sub:tab=="ssl" ? ["status","expireDate"]:["type","keyType"],body:{p,q in tab=="ssl" ? ["page":p,"pageSize":30,"domain":q,"order":"ascending","orderBy":"expire_date"]:SSLWire.search(p,q)}){r in
                 if tab=="ssl"{SSLDetails(api:api,id:SvcValues.int(r["id"]))}else{SSLAccountDetails(api:api,kind:tab,r:r)}
             }.id(tab)
         }.toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
@@ -41,6 +41,11 @@ struct SSLDetails:View{
         List{Section{SvcFacts(r,[("primaryDomain","域名"),("domains","其他域名"),("provider","验证方式"),("status","状态"),("expireDate","到期"),("keyType","密钥"),("organization","颁发者"),("description","备注"),("certPath","证书路径")])}
             if let pem=r["pem"] as? String,!pem.isEmpty{NavigationLink("查看证书 PEM"){SvcText(title:"证书 PEM",value:pem)}}
             NavigationLink("编辑申请配置"){SSLCertEditor(api:api,d:r)}
+            if ["manual","local","upload",""].contains(SvcValues.text(r["provider"])){NavigationLink("替换此证书"){List{
+                NavigationLink("粘贴 PEM"){SSLUpload(api:api,mode:"paste",replacing:id)}
+                NavigationLink("使用服务器文件"){SSLUpload(api:api,mode:"local",replacing:id)}
+                NavigationLink("使用 iPhone 文件"){SSLImportFiles(api:api,replacing:id)}
+            }.navigationTitle("替换证书")}}
             NavigationLink("DNS 验证记录"){SvcFetch(load:{try await api.request("POST",WebWire.base+"/ssl/resolve",body:["sslId":id,"acmeAccountId":SvcValues.int(r["acmeAccountId"])])}){v in let rows=SvcValues.rows(v);List{ForEach(rows.indices,id:\.self){i in Section{SvcFacts(rows[i],[("domain","域名"),("resolve","记录"),("value","记录值"),("err","错误")])}}}}}
             SvcAction("签发证书",detail:SvcValues.text(r["primaryDomain"])){_=try await api.request("POST",WebWire.base+"/ssl/obtain",body:["sslId":id])}
             if (r["provider"] as? String)=="selfSigned"{SvcAction("续签自签名证书"){_=try await api.request("POST",WebWire.base+"/ca/renew",body:["sslId":id])}}
@@ -54,7 +59,7 @@ struct SSLAccountEditor:View{
     func fields()->[SvcField]{
         func f(_ k:String,_ t:String,_ type:SvcFieldKind = .text,_ def:String="")->SvcField{WebWire.current(r,k,t,type,def)}
         if kind=="ca"{return [f("name","名称"),f("commonName","通用名"),f("country","国家或地区",.text,"CN"),f("organization","组织"),f("organizationUnit","部门"),f("province","省份"),f("city","城市"),f("keyType","密钥类型",.choice(SSLWire.keys),"P256")]}
-        if kind=="acme"{return [SvcField("email","邮箱",.text,SvcValues.text(r["email"]),true),f("type","服务商",.choice(["letsencrypt","zerossl","custom"]),"letsencrypt"),f("keyType","密钥类型",.choice(SSLWire.keys),"P256"),f("caDirURL","自定义 CA 目录 URL"),f("useProxy","使用代理",.toggle),f("useEAB","启用 EAB",.toggle),f("eabKid","EAB KID"),SvcField("eabHmacKey","EAB HMAC 密钥",.secret,SvcValues.text(r["eabHmacKey"]))]}
+        if kind=="acme"{return [SvcField("email","邮箱",.text,SvcValues.text(r["email"]),true),f("type","服务商",.choice(["letsencrypt","zerossl"]),"letsencrypt"),f("keyType","密钥类型",.choice(SSLWire.keys),"P256"),f("caDirURL","自定义 CA 目录 URL"),f("useProxy","使用代理",.toggle),f("useEAB","启用 EAB",.toggle),f("eabKid","EAB KID"),SvcField("eabHmacKey","EAB HMAC 密钥",.secret,SvcValues.text(r["eabHmacKey"]))]}
         let auth=r["authorization"] as? SvcData ?? [:];return [SvcField("name","账户名称",.text,SvcValues.text(r["name"]),true)]+(SSLWire.providerFields[provider] ?? []).map{k in SvcField("auth:"+k,k,["email","endpoint","userName","serverUrl","id","userId"].contains(k) ? .text:.secret,SvcValues.text(auth[k]),true)}
     }
     var body:some View{SvcEditor(kind=="dns" ? provider:kind.uppercased(),fields()){v in var b=v;if kind=="dns"{var auth=SvcData();for (k,val) in v where k.hasPrefix("auth:"){auth[String(k.dropFirst(5))]=val;b.removeValue(forKey:k)};b["authorization"]=auth;b["type"]=provider};if !r.isEmpty{b["id"]=r["id"]};_=try await api.request("POST",WebWire.base+"/\(kind)"+(r.isEmpty ? "":"/update"),body:b)}}
@@ -71,15 +76,29 @@ struct SSLAccountDetails:View{
 }
 struct SSLUpload:View{
     let api:PanelAPI,mode:String
-    var body:some View{SvcEditor("导入证书",mode=="paste" ? [SvcField("certificate","证书 PEM",.longText,"",true),SvcField("privateKey","私钥 PEM",.secret,"",true),SvcField("description","备注")]:[SvcField("certificatePath","面板上的证书路径",.text,"",true),SvcField("privateKeyPath","面板上的私钥路径",.text,"",true),SvcField("description","备注")]){v in var b=v;b["type"]=mode;_=try await api.request("POST",WebWire.base+"/ssl/upload",body:b)}}
+    var replacing:Int?=nil
+    var body:some View{SvcEditor("导入证书",mode=="paste" ? [SvcField("certificate","证书 PEM",.longText,"",true),SvcField("privateKey","私钥 PEM",.secret,"",true),SvcField("description","备注")]:[SvcField("certificatePath","面板上的证书路径",.text,"",true),SvcField("privateKeyPath","面板上的私钥路径",.text,"",true),SvcField("description","备注")]){v in var b=v;b["type"]=mode;if let replacing{b["websiteSSLId"]=replacing};_=try await api.request("POST",WebWire.base+"/ssl/upload",body:b)}}
 }
 struct SSLImportFiles:View{
     let api:PanelAPI
+    var replacing:Int?=nil
     @State private var cert="",key="",select="cert",show=false,note="",err:String?
     @Environment(\.dismiss) private var dismiss
     var body:some View{Form{Button(cert.isEmpty ? "选择证书 PEM 文件":"重新选择证书"){select="cert";show=true};Button(key.isEmpty ? "选择对应私钥文件":"重新选择私钥"){select="key";show=true};TextField("备注",text:$note);if let err{Text(err).foregroundStyle(.red)}
-        SvcAction("导入到当前面板",detail:"所选证书和私钥将传输到已连接的服务器。"){guard cert.contains("-----BEGIN CERTIFICATE-----"),key.contains("PRIVATE KEY-----") else{throw SvcProblem("请选择有效的 PEM 证书和私钥文件。")};_=try await api.request("POST",WebWire.base+"/ssl/upload",body:["type":"paste","certificate":cert,"privateKey":key,"description":note]);cert="";key="";dismiss()}
+        SvcAction("导入到当前面板",detail:"所选证书和私钥将传输到已连接的服务器。"){guard cert.contains("-----BEGIN CERTIFICATE-----"),key.contains("PRIVATE KEY-----") else{throw SvcProblem("请选择有效的 PEM 证书和私钥文件。")};try await upload();cert="";key="";dismiss()}
     }.navigationTitle("文件导入").fileImporter(isPresented:$show,allowedContentTypes:[.data,.plainText]){res in do{let u=try res.get(),acc=u.startAccessingSecurityScopedResource();defer{if acc{u.stopAccessingSecurityScopedResource()}};let size=try u.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0;guard size<=2_000_000 else{throw SvcProblem("证书文件超过 2 MB。")};let s=try String(contentsOf:u,encoding:.utf8);if select=="cert"{cert=s}else{key=s};err=nil}catch{err=error.localizedDescription}}}
+    private func upload()async throws{
+        let boundary="MonoDash-"+UUID().uuidString;var body=Data()
+        func string(_ s:String){body.append(contentsOf:s.utf8)}
+        func field(_ k:String,_ v:String){string("--"+boundary+"\r\nContent-Disposition: form-data; name=\""+k+"\"\r\n\r\n"+v+"\r\n")}
+        func file(_ k:String,_ name:String,_ value:String){string("--"+boundary+"\r\nContent-Disposition: form-data; name=\""+k+"\"; filename=\""+name+"\"\r\nContent-Type: application/x-pem-file\r\n\r\n"+value+"\r\n")}
+        field("type","upload");if !note.isEmpty{field("description",note)};if let replacing{field("websiteSSLId",String(replacing))}
+        file("certificateFile","certificate.pem",cert);file("privateKeyFile","private-key.pem",key);string("--"+boundary+"--\r\n")
+        var req=try api.signedRequest("POST",WebWire.base+"/ssl/upload/file");req.setValue("multipart/form-data; boundary="+boundary,forHTTPHeaderField:"Content-Type")
+        let (raw,resp)=try await api.session.upload(for:req,from:body)
+        guard let http=resp as? HTTPURLResponse else{throw PanelAPIError.invalidResponse};guard (200..<300).contains(http.statusCode) else{throw PanelAPIError.http(http.statusCode,"")}
+        guard let data=try JSONSerialization.jsonObject(with:raw) as? SvcData,SvcValues.int(data["code"])==200 else{throw SvcProblem("面板未确认导入，请检查证书和私钥是否匹配。")}
+    }
 }
 struct SSLArchiveDoc:FileDocument{
     static var readableContentTypes:[UTType]{[.zip]}
@@ -90,9 +109,16 @@ struct SSLArchiveDoc:FileDocument{
 }
 struct SSLSaveArchive:View{
     let api:PanelAPI,id:Int,ca:Bool
-    @State private var document:SSLArchiveDoc?,exporting=false
-    var body:some View{SvcAction("导出证书文件",detail:"导出包可能含私钥。请只存放在您信任的位置。"){
+
+    @State private var document:SSLArchiveDoc?,exporting=false,confirm=false,busy=false,error:String?
+    var body:some View {
+        Button{confirm=true}label:{if busy{ProgressView("准备证书包")}else{Label("导出证书文件",systemImage:"square.and.arrow.up")}}.disabled(busy)
+        .confirmationDialog("导出证书文件",isPresented:$confirm){Button("导出"){Task{await export()}};Button("取消",role:.cancel){}}message:{Text("导出包可能含私钥。请只存放在您信任的位置。")}
+        .fileExporter(isPresented:$exporting,document:document,contentType:.zip,defaultFilename:"\(ca ? "ca":"certificate")-\(id).zip"){result in document=nil;if case .failure(let e)=result{error=e.localizedDescription}}
+        .alert("导出失败",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("好"){error=nil}}message:{Text(error ?? "")}
+    }
+    private func export()async{busy=true;defer{busy=false};do{
         var req=try api.signedRequest("POST",WebWire.base+(ca ? "/ca/download":"/ssl/download"));req.setValue("application/json",forHTTPHeaderField:"Content-Type");req.setValue("application/octet-stream",forHTTPHeaderField:"Accept");req.httpBody=try JSONSerialization.data(withJSONObject:[ca ? "id":"sslId":id])
         let (data,response)=try await api.session.data(for:req);guard let status=(response as? HTTPURLResponse)?.statusCode,(200...299).contains(status),data.starts(with:[0x50,0x4b]) else{throw SvcProblem("面板未返回预期的 ZIP 证书包。")};document=SSLArchiveDoc(data);exporting=true
-    }.fileExporter(isPresented:$exporting,document:document,contentType:.zip,defaultFilename:"\(ca ? "ca":"certificate")-\(id).zip"){_ in document=nil}}
+    }catch{self.error=error.localizedDescription}}
 }

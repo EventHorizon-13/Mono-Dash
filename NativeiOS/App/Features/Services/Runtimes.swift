@@ -38,7 +38,7 @@ struct RuntimeDetailPage:View{
             }
             Section("管理"){ForEach(["up","down","restart"],id:\.self){op in SvcAction(["up":"启动","down":"停止","restart":"重启"][op] ?? op,detail:SvcValues.text(d["name"]),destructive:op=="down"){_=try await api.request("POST",RuntimeWire.root+"/operate",body:["ID":id,"operate":op])}}
                 if !n.isEmpty{NavigationLink("容器日志"){OpDockerLog(api:api,name:n,composePath:nil)}}
-                NavigationLink("构建日志"){SvcFetch(load:{try await api.request("POST","/api/v2/files/read/"+SvcValues.path(t),body:["id":id,"type":t,"page":1,"pageSize":500,"latest":false])}){v in let d=v as? SvcData ?? [:];SvcText(title:"构建日志",value:(d["lines"] as? [String] ?? []).joined(separator:"\n"))}}
+                NavigationLink("构建日志"){SvcFetch(load:{try await SvcCompatibility.fileLog(api,type:t,id:id,latest:false)}){v in let d=v as? SvcData ?? [:];SvcText(title:"构建日志",value:(d["lines"] as? [String] ?? []).joined(separator:"\n"))}}
                 SvcAction("删除运行环境",detail:"将移除「\(SvcValues.text(d["name"]))」。",destructive:true){_=try await api.request("POST",RuntimeWire.root+"/del",body:["id":id,"forceDelete":false])}
             }
         }.navigationTitle(SvcValues.text(d["name"]))

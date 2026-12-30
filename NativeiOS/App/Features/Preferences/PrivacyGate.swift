@@ -14,7 +14,7 @@ import Security
     private var generation = 0
     private struct Verifier: Codable { let salt: Data; let hash: Data }
     private init() {
-        let saved = UserDefaults.standard.bool(forKey: "mono.lock.enabled")
+        let saved = UserDefaults.standard.bool(forKey: "mono.lock.enabled") || ((try? PrivateItems.read("lock.verifier")) != nil)
         enabled = saved; locked = saved
     }
     static func isPIN(_ text: String) -> Bool {
@@ -62,7 +62,7 @@ import Security
     }
     func background() {
         generation += 1; authContext?.invalidate(); authContext = nil
-        if enabled { locked = true; notice = nil }
+        if enabled { NativeTerminalSessions.endAll(); locked = true; notice = nil; Task { await NativeActivity.clear() } }
     }
     func unlock(_ pin: String) {
         do { try check(pin); locked = false; notice = nil } catch { notice = error.localizedDescription }

@@ -78,7 +78,11 @@ struct AppInstanceView:View{
     var id:Int{SvcValues.int(r["id"])}
     var body:some View{
         List{Section("实例"){SvcFacts(r,[("name","名称"),("appName","应用"),("version","版本"),("status","状态"),("message","说明"),("serviceName","服务"),("container","容器"),("httpPort","HTTP"),("httpsPort","HTTPS"),("path","路径")])
-            NavigationLink("运行信息"){SvcFetch(load:{try await api.request("GET",AppWire.root+"/installed/info/\(id)")}){v in List{SvcFacts(v as? SvcData ?? [:],[("name","名称"),("version","版本"),("status","状态"),("containerName","容器"),("httpPort","HTTP"),("httpsPort","HTTPS"),("path","路径"),("message","消息"),("dockerCompose","Compose")])}}.navigationTitle("运行信息")}
+            NavigationLink("备份与恢复"){ServiceBackups(api:api,type:"app",name:SvcValues.text(r["name"]),detail:SvcValues.text(r["name"]))}
+            let container=SvcValues.first(r,["container","serviceName"]); if !container.isEmpty {NavigationLink("终端"){OpExec(api:api,id:container)}; NavigationLink("运行日志"){OpDockerLog(api:api,name:container,composePath:nil)}}
+            if let path=r["path"] as? String,path.hasPrefix("/"){NavigationLink("打开安装目录"){FilesHome(api:api,initialPath:path)}}
+            NavigationLink("安装日志"){SvcFetch(load:{try await SvcCompatibility.fileLog(api,type:"task",id:0,extra:["taskType":"App","taskOperate":"TaskInstall","resourceID":id])}){v in let data=v as? SvcData ?? [:];SvcText(title:"安装日志",value:(data["lines"] as? [String] ?? []).joined(separator:"\n"))}}
+            NavigationLink("运行信息"){SvcFetch(load:{try await api.request("GET",AppWire.root+"/installed/info/\(id)")}){v in List{SvcFacts(v as? SvcData ?? [:],[("name","名称"),("version","版本"),("status","状态"),("container","容器"),("httpPort","HTTP"),("HttpPort","HTTP"),("composePath","Compose 路径"),("message","消息"),("appKey","应用标识")])}}.navigationTitle("运行信息")}
             NavigationLink("配置参数"){AppParameters(api:api,id:id)}
             NavigationLink("修改端口"){SvcEditor("修改端口",[SvcField("port","端口",.number,SvcValues.text(r["httpPort"]),true)]){v in guard let port=v["port"] as? Int,(1...65535).contains(port) else{throw SvcProblem("端口应在 1–65535 之间。")};_=try await api.request("POST",AppWire.root+"/installed/port/change",body:["port":port,"key":SvcValues.text(r["appKey"]),"name":SvcValues.text(r["name"])])}}
             NavigationLink("版本与更新"){AppVersions(api:api,r:r)}

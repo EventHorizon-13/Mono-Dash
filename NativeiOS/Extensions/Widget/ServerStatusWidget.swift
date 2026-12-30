@@ -104,6 +104,11 @@ struct WidgetServer: Codable, Identifiable, Hashable {
   let allowInsecureConnections: Bool?
   let sortIndex: Int
   var urlString: String? = nil
+  var profileID: String? = nil
+  var openProfileURL: URL? {
+    guard let profileID, let id = UUID(uuidString:profileID) else { return nil }
+    return URL(string:"monodash://server/" + id.uuidString)
+  }
 
   var title: String {
     if let name, !name.isEmpty { return name }
@@ -2052,7 +2057,7 @@ struct ServerStatusWidget: Widget {
       intent: ServerSelectionIntent.self,
       provider: ServerStatusProvider(cardStyle: .simple)
     ) { entry in
-      ServerStatusWidgetEntryView(entry: entry)
+      ServerStatusWidgetEntryView(entry: entry).widgetURL(entry.server?.openProfileURL)
     }
     .configurationDisplayName("widget.display.name.simple")
     .description("widget.display.description.simple")
@@ -2071,7 +2076,7 @@ struct ServerStatusHorizontalMetricsWidget: Widget {
       intent: ServerSelectionIntent.self,
       provider: ServerStatusProvider(cardStyle: .horizontalMetrics)
     ) { entry in
-      ServerStatusWidgetEntryView(entry: entry)
+      ServerStatusWidgetEntryView(entry: entry).widgetURL(entry.server?.openProfileURL)
     }
     .configurationDisplayName("widget.display.name.horizontal_metrics")
     .description("widget.display.description.horizontal_metrics")
