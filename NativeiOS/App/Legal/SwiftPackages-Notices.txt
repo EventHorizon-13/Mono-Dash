@@ -654,4 +654,3 @@ https://github.com/apple/swift-argument-parser/tree/1.8.2
     portions of this Software are embedded into the binary product as a result,
     you may redistribute such product without providing attribution as would
     otherwise be required by Sections 4(a), 4(b) and 4(d) of the License.
-

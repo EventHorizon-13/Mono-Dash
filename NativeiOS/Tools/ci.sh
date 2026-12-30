@@ -65,7 +65,10 @@ resolve_packages() {
 }
 compile_tests() {
   local sim; sim=$(sim_id)
-  xcodebuild "${common[@]}" -destination "platform=iOS Simulator,id=$sim" -parallel-testing-enabled NO build-for-testing | tee out/compile.log
+  # Report independent source-file diagnostics in one run; failures still fail
+  # this stage and cannot unlock simulator tests or a verified install artifact.
+  xcodebuild "${common[@]}" -destination "platform=iOS Simulator,id=$sim" -parallel-testing-enabled NO \
+    'OTHER_SWIFT_FLAGS=$(inherited) -continue-building-after-errors' build-for-testing | tee out/compile.log
 }
 run_tests() {
   local sim; sim=$(sim_id)

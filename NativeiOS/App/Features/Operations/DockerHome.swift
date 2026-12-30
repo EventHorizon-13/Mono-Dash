@@ -363,71 +363,131 @@ struct OpDockerLog: View {
     } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
   }
 }
-struct OpContainerMonitor: View {
-  let api: PanelAPI, id: String
-  struct Sample: Identifiable { let id = UUID(), time: Date, values: [String: Double] }
-  struct Metric: Identifiable {
-    var id: String { title }
-    let title: String, unit: String, series: [(String, String)]
+// Keep the chart builder, section builder, and async sampler in distinct
+// concrete views. Deeply nested Chart/ForEach builders otherwise exhaust the
+// Xcode type solver even though the marks and axes individually typecheck.
+private struct OpContainerSample: Identifiable {
+  let id = UUID()
+  let time: Date
+  let values: [String: Double]
+}
+private struct OpContainerSeries: Identifiable {
+  var id: String { key }
+  let key: String
+  let title: String
+}
+private struct OpContainerMetric: Identifiable {
+  var id: String { title }
+  let title: String
+  let unit: String
+  let series: [OpContainerSeries]
+}
+private struct OpContainerChartPoint: Identifiable {
+  struct PointID: Hashable {
+    let sample: UUID
+    let series: String
   }
-  static let metrics = [
-    Metric(title: "CPU", unit: "%", series: [("cpuPercent", "CPU")]),
-    Metric(title: "内存", unit: "MB", series: [("memory", "内存")]),
-    Metric(title: "网络", unit: "KB", series: [("networkRX", "接收"), ("networkTX", "发送")]),
-    Metric(title: "磁盘 I/O", unit: "MB", series: [("ioRead", "读取"), ("ioWrite", "写入")]),
+  let id: PointID
+  let time: Date
+  let value: Double
+  let label: String
+}
+private struct OpContainerMetricGraph: View {
+  let points: [OpContainerChartPoint]
+
+  var body: some View {
+    Chart(points) { point in
+      LineMark(
+        x: .value("时间", point.time),
+        y: .value("读数", point.value),
+        series: .value("指标", point.label)
+      ).foregroundStyle(by: .value("指标", point.label))
+    }
+    .chartLegend(.hidden)
+    .frame(height: 104)
+  }
+}
+private struct OpContainerMetricSection: View {
+  let metric: OpContainerMetric
+  let samples: [OpContainerSample]
+
+  private func latestValue(_ series: OpContainerSeries) -> String {
+    guard let sample = samples.last, let value = sample.values[series.key] else { return "—" }
+    return String(format: "%.2f", value) + " " + metric.unit
+  }
+  private var points: [OpContainerChartPoint] {
+    var result: [OpContainerChartPoint] = []
+    for series in metric.series {
+      for sample in samples {
+        guard let value = sample.values[series.key] else { continue }
+        let id = OpContainerChartPoint.PointID(sample: sample.id, series: series.key)
+        result.append(OpContainerChartPoint(id: id, time: sample.time, value: value, label: series.title))
+      }
+    }
+    return result
+  }
+  var body: some View {
+    Section(metric.title + " (" + metric.unit + ")") {
+      ForEach(metric.series) { series in
+        LabeledContent(series.title, value: latestValue(series))
+      }
+      if !samples.isEmpty {
+        OpContainerMetricGraph(points: points)
+      }
+    }
+  }
+}
+struct OpContainerMonitor: View {
+  let api: PanelAPI
+  let id: String
+  private static let metrics: [OpContainerMetric] = [
+    OpContainerMetric(title: "CPU", unit: "%", series: [.init(key: "cpuPercent", title: "CPU")]),
+    OpContainerMetric(title: "内存", unit: "MB", series: [.init(key: "memory", title: "内存")]),
+    OpContainerMetric(title: "网络", unit: "KB", series: [
+      .init(key: "networkRX", title: "接收"), .init(key: "networkTX", title: "发送"),
+    ]),
+    OpContainerMetric(title: "磁盘 I/O", unit: "MB", series: [
+      .init(key: "ioRead", title: "读取"), .init(key: "ioWrite", title: "写入"),
+    ]),
   ]
-  @State private var samples = [Sample]()
+  @State private var samples: [OpContainerSample] = []
   @State private var err = ""
   @State private var interval = 2
   @Environment(\.scenePhase) private var scene
+
   var body: some View {
     List {
       Picker("采样间隔", selection: $interval) {
-        ForEach([1, 2, 5, 10], id: \.self) { Text(String($0) + " 秒").tag($0) }
+        ForEach([1, 2, 5, 10], id: \.self) { seconds in
+          Text(String(seconds) + " 秒").tag(seconds)
+        }
       }
       if !err.isEmpty { Text(err).foregroundStyle(.red) }
       if samples.isEmpty && err.isEmpty { ProgressView("等待服务器采样") }
-      ForEach(Self.metrics) { m in
-        Section(m.title + " (" + m.unit + ")") {
-          ForEach(m.series, id: \.0) { item in
-            LabeledContent(
-              item.1,
-              value: samples.last?.values[item.0].map { String(format: "%.2f", $0) + " " + m.unit }
-                ?? "—")
-          }
-          if !samples.isEmpty {
-            Chart {
-              ForEach(m.series, id: \.0) { item in
-                ForEach(samples) { sample in
-                  if let value = sample.values[item.0] {
-                    LineMark(
-                      x: .value("时间", sample.time), y: .value(m.title, value),
-                      series: .value("指标", item.1)
-                    ).foregroundStyle(by: .value("指标", item.1))
-                  }
-                }
-              }
-            }.chartLegend(.hidden).frame(height: 104)
-          }
+      ForEach(Self.metrics) { metric in
+        OpContainerMetricSection(metric: metric, samples: samples)
+      }
+    }
+    .navigationTitle("资源监控")
+    .task(id: "\(interval):\(scene == .active)") { await collect() }
+  }
+  @MainActor private func collect() async {
+    guard scene == .active else { return }
+    while !Task.isCancelled {
+      do {
+        let path = "containers/stats/" + (try opHref(id))
+        let raw = try await opGet(api, path)
+        let values = opMap(raw).compactMapValues { (any: Any) -> Double? in
+          guard let number = Double(opString(any)), number.isFinite else { return nil }
+          return number
         }
-      }
-    }.navigationTitle("资源监控").task(id: "\(interval):\(scene == .active)") {
-      guard scene == .active else { return }
-      while !Task.isCancelled {
-        do {
-          let v = opMap(try await opGet(api, "containers/stats/" + opHref(id)))
-          let values = v.compactMapValues { (any: Any) -> Double? in
-            guard let n = Double(opString(any)), n.isFinite else { return nil }
-            return n
-          }
-          try opNeed(!values.isEmpty, "面板没有返回数值指标。")
-          try Task.checkCancellation()
-          samples.append(Sample(time: Date(), values: values))
-          if samples.count > 60 { samples.removeFirst() }
-          err = ""
-        } catch { if !Task.isCancelled { err = error.localizedDescription } }
-        do { try await Task.sleep(for: .seconds(interval)) } catch { break }
-      }
+        try opNeed(!values.isEmpty, "面板没有返回数值指标。")
+        try Task.checkCancellation()
+        samples.append(OpContainerSample(time: Date(), values: values))
+        if samples.count > 60 { samples.removeFirst() }
+        err = ""
+      } catch { if !Task.isCancelled { err = error.localizedDescription } }
+      do { try await Task.sleep(for: .seconds(interval)) } catch { break }
     }
   }
 }
