@@ -1,0 +1,67 @@
+name: Simulator acceptance of delivered iOS 26 test source
+on:
+  push:
+    branches: [ios26-native]
+    paths: ['.github/workflows/native-simulator-fallback.yml']
+permissions:
+  contents: read
+jobs:
+  test-delivered-source:
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 038c88cac46c090bff6b512ec43c443933d51a45
+          persist-credentials: false
+      - name: Select Xcode 26 and prepare iPhone simulator
+        timeout-minutes: 9
+        run: bash NativeiOS/Tools/ci.sh prepare
+      - name: Confirm iPhone Simulator has completed boot
+        timeout-minutes: 6
+        run: bash NativeiOS/Tools/ci.sh boot
+      # Cache only public SwiftPM git objects, not built binaries, trust grants,
+      # signing material, checked-out mutable sources, or the user's panel data.
+      - name: Restore public SwiftPM source repositories
+        id: package-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: NativeiOS/out/dd/SourcePackages/repositories
+          key: public-spm-mac-v1-${{ hashFiles('NativeiOS/project.yml', 'NativeiOS/Extensions.yml') }}
+      - name: Resolve exact public package versions and validate the reviewed build tool
+        run: bash NativeiOS/Tools/ci.sh resolve
+      - name: Cache resolved public SwiftPM git objects
+        if: ${{ !cancelled() && steps.package-cache.outputs.cache-hit != 'true' && hashFiles('NativeiOS/out/dd/SourcePackages/repositories/**/objects/pack/*.pack') != '' }}
+        uses: actions/cache/save@v4
+        with:
+          path: NativeiOS/out/dd/SourcePackages/repositories
+          key: ${{ steps.package-cache.outputs.cache-primary-key }}
+      - name: Compile SwiftUI app, widget and XCTest bundles with iOS 26 SDK
+        run: bash NativeiOS/Tools/ci.sh compile
+      - name: Run native unit tests on iPhone
+        timeout-minutes: 16
+        run: bash NativeiOS/Tools/ci.sh unit
+      - name: Run native UI workflows against the signed isolated loopback panel
+        timeout-minutes: 38
+        run: bash NativeiOS/Tools/ci.sh ui
+      - name: Extract actual simulator screenshots from XCResult
+        if: always()
+        run: bash NativeiOS/Tools/ci.sh evidence
+      - name: Simulator results and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: same-device-source-simulator-evidence
+          path: |
+            NativeiOS/out/*.xcresult
+            NativeiOS/out/packages.log
+            NativeiOS/out/compile.log
+            NativeiOS/out/simulator-environment.txt
+            NativeiOS/out/simulator-boot-tail.log
+            NativeiOS/out/*-tests.log
+            NativeiOS/out/device.log
+            NativeiOS/out/native-linkage.txt
+            NativeiOS/out/fixture-*.log
+            NativeiOS/out/screens/
+          if-no-files-found: warn
+          retention-days: 7
