@@ -1,0 +1,49 @@
+name: Export requested iOS 26 device test package
+on:
+  push:
+    branches: [ios26-native]
+    paths: ['.github/workflows/native-ipa-export.yml']
+permissions:
+  contents: read
+jobs:
+  export:
+    name: Restore exact previously validated device IPA without rebuilding
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - name: Restore exact source-validated run-19 package
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            NativeiOS/out/MonoDash-iOS26-unsigned.ipa
+            NativeiOS/out/SHA256.txt
+          key: native-ipa-stage-52732006599-038c88cac46c090bff6b512ec43c443933d51a45
+          fail-on-cache-miss: true
+      - name: Check exact bytes, package layout, binary architecture and minimum OS
+        working-directory: NativeiOS/out
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256.txt
+          unzip -tq MonoDash-iOS26-unsigned.ipa
+          python3 - <<'PY'
+          import pathlib,plistlib,struct,zipfile,hashlib
+          ipa=pathlib.Path("MonoDash-iOS26-unsigned.ipa")
+          with zipfile.ZipFile(ipa) as z:
+              base="Payload/MonoNative.app/"
+              for path in [base,base+"PlugIns/MonoNativeWidgets.appex/"]:
+                  info=plistlib.loads(z.read(path+"Info.plist"))
+                  assert info["MinimumOSVersion"].split(".")[0]=="26"
+                  mach=z.read(path+info["CFBundleExecutable"])
+                  assert struct.unpack_from("<II",mach)==(0xfeedfacf,0x0100000c)
+                  print(info.get("CFBundleDisplayName",info["CFBundleExecutable"]),info["CFBundleIdentifier"],info["MinimumOSVersion"],"arm64")
+          print("Size:",ipa.stat().st_size, "SHA256:",hashlib.sha256(ipa.read_bytes()).hexdigest())
+          PY
+      - name: Upload unsigned test package, not a Release or completed simulator acceptance
+        uses: actions/upload-artifact@v4
+        with:
+          name: MonoDash-iOS26-unsigned-device-test
+          path: |
+            NativeiOS/out/MonoDash-iOS26-unsigned.ipa
+            NativeiOS/out/SHA256.txt
+          if-no-files-found: error
+          retention-days: 7

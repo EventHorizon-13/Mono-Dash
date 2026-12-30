@@ -2,13 +2,15 @@ name: Native iOS 26 · Test
 on:
   push:
     branches: [ios26-native]
+    paths-ignore: ['.github/workflows/native-ipa-export.yml']
 permissions:
   contents: read
 concurrency:
-  group: mono-native-ios26-arm-simulator-v3-${{ github.ref }}
+  group: mono-native-ios26-arm-simulator-v3-${{ github.ref }}-${{ startsWith(github.event.head_commit.message, 'ci(export-only):') && github.sha || 'app' }}
   cancel-in-progress: true
 jobs:
   portable-contracts:
+    if: ${{ !startsWith(github.event.head_commit.message, 'ci(export-only):') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -17,6 +19,7 @@ jobs:
       - name: File, PTY, monitoring, Docker, firewall and route contracts
         run: bash NativeiOS/Tools/portable.sh
   simulator:
+    if: ${{ !startsWith(github.event.head_commit.message, 'ci(export-only):') }}
     # Apple's iOS 26 SDK and Simulator are selected and asserted in ci.sh,
     # independently of the macOS host version. Keep the 26-only target.
     # Intel CoreSimulator can stall before XCTest at Waiting on System App.
@@ -81,6 +84,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
   device:
+    if: ${{ !startsWith(github.event.head_commit.message, 'ci(export-only):') }}
     name: Compile and validate unsigned arm64 app in parallel
     # Device cross-compilation needs no CoreSimulator; use alternate standard
     # Intel pools between attempts without changing source or verification.
