@@ -20,6 +20,8 @@ jobs:
       - name: Confirm iPhone Simulator has completed boot
         timeout-minutes: 6
         run: bash NativeiOS/Tools/ci.sh boot
+      # This test targets exactly the delivered source; reuse its recorded
+      # cache key rather than scanning the entire working tree via hashFiles.
       # Cache only public SwiftPM git objects, not built binaries, trust grants,
       # signing material, checked-out mutable sources, or the user's panel data.
       - name: Restore public SwiftPM source repositories
@@ -27,15 +29,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: NativeiOS/out/dd/SourcePackages/repositories
-          key: public-spm-mac-v1-${{ hashFiles('NativeiOS/project.yml', 'NativeiOS/Extensions.yml') }}
+          key: public-spm-mac-v1-305249bb6a5f1a65aaffad801913d32598329c9c6fd10d896d1c0999f46f93d3
       - name: Resolve exact public package versions and validate the reviewed build tool
         run: bash NativeiOS/Tools/ci.sh resolve
-      - name: Cache resolved public SwiftPM git objects
-        if: ${{ !cancelled() && steps.package-cache.outputs.cache-hit != 'true' && hashFiles('NativeiOS/out/dd/SourcePackages/repositories/**/objects/pack/*.pack') != '' }}
-        uses: actions/cache/save@v4
-        with:
-          path: NativeiOS/out/dd/SourcePackages/repositories
-          key: ${{ steps.package-cache.outputs.cache-primary-key }}
       - name: Compile SwiftUI app, widget and XCTest bundles with iOS 26 SDK
         run: bash NativeiOS/Tools/ci.sh compile
       - name: Run native unit tests on iPhone
