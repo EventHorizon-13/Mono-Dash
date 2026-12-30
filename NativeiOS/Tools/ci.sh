@@ -58,6 +58,10 @@ sim_id() {
 }
 compile_tests() {
   local sim; sim=$(sim_id)
+  if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+    xcodebuild "${common[@]}" -destination "platform=iOS Simulator,id=$sim" -resolvePackageDependencies | tee out/packages.log
+    python3 Tools/approve_swiftterm_plugin.py "$PWD/out/dd/SourcePackages/checkouts"
+  fi
   xcodebuild "${common[@]}" -destination "platform=iOS Simulator,id=$sim" -parallel-testing-enabled NO build-for-testing | tee out/compile.log
 }
 run_tests() {

@@ -10,3 +10,5 @@
 
 
 **逐项对照（不是验收报告）**：[主页/导航](Tools/audit-home.md) · [文件与终端](Tools/audit-files.md) · [容器/主机](Tools/audit-operations.md) · [网站/数据库/应用](Tools/audit-services.md) · [系统管理](Tools/audit-system.md) · [偏好/同步/Apple 集成](Tools/audit-preferences.md)。各份对照记录原版操作、原生入口以及仍须真实面板或签名设备验证的项目。普通管理页不使用 WebView；从数据库工具打开外部 phpMyAdmin、Adminer 或 pgAdmin 时，显示的是系统 Safari 视图。
+
+**构建插件**：SwiftTerm 在构建时从它自身的 Git 状态和 terminfo 表生成两个 Swift 文件。本机 Xcode 首次会询问是否信任 `SwiftTermBuildInfoPlugin`；仅当版本是本项目锁定的 `2ac12e98…` 时确认。临时 CI 逐个核对固定修订、插件、生成器和输入文件，只批准这一项；升级依赖必须重新审核，没有关闭 Xcode 的插件验证。

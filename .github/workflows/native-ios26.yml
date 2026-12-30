@@ -44,6 +44,7 @@ jobs:
           name: ios26-test-evidence
           path: |
             NativeiOS/out/NativeTests.xcresult
+            NativeiOS/out/packages.log
             NativeiOS/out/compile.log
             NativeiOS/out/tests.log
             NativeiOS/out/device.log
