@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+@main struct PortableContracts {
+    static func main() throws {
+        var count = 0
+        func verify(_ ok: Bool, _ label: String) throws {
+            guard ok else { throw NSError(domain:"Contract \(label)",code:1) }
+            count += 1
+        }
+        func fails(_ f: () throws -> Void) -> Bool { do { try f(); return false } catch { return true } }
+        try verify(FilePaths.absolute("/srv//./中文") == "/srv/中文","directory normalization")
+        try verify(fails{_=try FilePaths.absolute("/srv/../other")},"path traversal")
+        try verify(fails{_=try FilePaths.leaf("a\r\nb")},"multipart controls")
+        let spec=FileSearchSpec(path:"/tmp",query:"ab",hidden:false,recursive:true,sort:"size",descending:true)
+        let body=spec.body(page:3)
+        try verify(body["page"] as? Int == 3 && body["pageSize"] as? Int == 100 && body["sortOrder"] as? String == "descending","file paging")
+        let raw=Data([0x00,0xff,0x11])
+        let payload=try FileTransferWire.multipart(raw,name:"x.bin",directory:"/srv",index:1,chunks:3,chunked:true,boundary:"Fixture-Boundary")
+        try verify(payload.range(of:raw) != nil,"preserve binary")
+        try verify(payload.range(of:Data("name=\"chunkIndex\"".utf8)) != nil && payload.range(of:Data("name=\"chunkCount\"".utf8)) != nil,"multipart field names")
+        let response=HTTPURLResponse(url:URL(string:"https://fixture.invalid")!,statusCode:200,httpVersion:nil,headerFields:nil)!
+        try verify(fails{try FileTransferWire.validate(response,uploadJSON:Data(#"{"code":500}"#.utf8))},"business errors")
+        try FileTransferWire.validate(response,uploadJSON:Data(#"{"code":200}"#.utf8))
+        let m=PanelPTY.command(Data("✓".utf8))
+        try verify(m["data"] as? String == Data("✓".utf8).base64EncodedString(),"UTF-8 PTY")
+        try verify(PanelTerminalTarget.container(id:"demo",user:"nobody",command:"/bin/sh").query(cols:0,rows:2)["cols"] == "2","terminal dimension floor")
+        try verify(PanelTerminalTarget.database(type:"mysql",name:"demo").query(cols:80,rows:24)["database"]=="demo","database PTY target")
+        try verify(SysCounters.rate(previous:0,current:1024,seconds:0.5)==2048,"monotonic bytes/sec")
+        try verify(SysCounters.rate(previous:100,current:1,seconds:2)==nil,"reset does not become a negative bitrate")
+        try verify(sysNum(Double.infinity)==nil && sysNum("NaN")==nil,"non-finite measurements")
+        try verify(SysJob.parseIDs("12,-1,0,wat,4")==[12,4],"backup targets")
+        print("PASS: \(count) file/terminal/monitor contracts (production Swift, no real host).")
+    }
+}

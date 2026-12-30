@@ -5,9 +5,17 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: mono-native-ios26-compatibility
-  cancel-in-progress: true
+  group: mono-native-ios26-${{ github.sha }}
+  cancel-in-progress: false
 jobs:
+  portable-contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: File, PTY, monitoring, Docker, firewall and route contracts
+        run: bash NativeiOS/Tools/portable.sh
   simulator-and-device:
     # Apple's iOS 26 SDK and Simulator are selected and asserted in ci.sh,
     # independently of the macOS host version. Keep the 26-only target.

@@ -19,7 +19,7 @@ PY
 )
 export DEVELOPER_DIR="$XCODE_PATH"
 xcodebuild -version; xcodebuild -showsdks
-python3 Tools/surface_map.py --check
+bash Tools/portable.sh
 xcodegen generate --spec project.yml
 common=(-project MonoNative.xcodeproj -scheme MonoNative -derivedDataPath "$PWD/out/dd")
 mkdir -p out

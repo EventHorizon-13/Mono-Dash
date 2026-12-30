@@ -5,6 +5,10 @@ import SafariServices
 enum DBWire {
     static let base="/api/v2/databases"
     static let types=["mysql","mariadb","mysql-cluster","postgresql","postgresql-cluster","redis","redis-cluster"]
+    static func managerURL(_ base:URL,port:Int)->URL? {
+        guard (1...65535).contains(port),var c=URLComponents(url:base,resolvingAgainstBaseURL:false),c.host != nil else{return nil}
+        c.scheme="http";c.port=port;c.path="";c.query=nil;c.fragment=nil;c.user=nil;c.password=nil;return c.url
+    }
     static func encoded(_ s:String)->String{Data(s.utf8).base64EncodedString()}
     static func create(_ input:SvcData,from:String,database:String)->SvcData{var b=input;b["from"]=from;b["database"]=database;b["password"]=encoded(SvcValues.text(input["password"]));return b}
 }
@@ -133,15 +137,12 @@ struct DBManager:View {
             let p=SvcValues.int(raw)
             if p==0 {
                 ContentUnavailableView {Label("尚未安装 "+name,systemImage:"square.and.arrow.down")} description:{Text("从当前服务器的应用商店安装管理器。")} actions:{NavigationLink("查看安装选项"){StoreDetails(api:api,key:key)}}
-            } else if let u=Self.managerURL(api.server.baseURL,port:p) {
+            } else if let u=DBWire.managerURL(api.server.baseURL,port:p) {
                 List{Section{LabeledContent("地址",value:u.absoluteString);Button("打开 "+name){present=true}}footer:{Text("管理器使用独立登录；没有向其转发面板密钥。")}}.sheet(isPresented:$present){DBSystemBrowser(url:u).ignoresSafeArea()}
             } else {ContentUnavailableView("端口或服务器地址无效",systemImage:"exclamationmark.triangle")}
         }.navigationTitle(name)
     }
-    static func managerURL(_ base:URL,port:Int)->URL? {
-        guard (1...65535).contains(port),var c=URLComponents(url:base,resolvingAgainstBaseURL:false),c.host != nil else{return nil}
-        c.scheme="http";c.port=port;c.path="";c.query=nil;c.fragment=nil;c.user=nil;c.password=nil;return c.url
-    }
+
 }
 private struct DBSystemBrowser:UIViewControllerRepresentable{
     let url:URL

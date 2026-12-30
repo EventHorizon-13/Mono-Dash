@@ -75,10 +75,27 @@ struct SiteRules:View{
     }.navigationTitle(SvcValues.text(d["name"]))}
     func editor(_ d:SvcData)->some View{
         var fs=[SvcField("name","规则名",.text,SvcValues.text(d["name"]),true)]
-        if proxy{fs += [WebWire.current(d,"match","匹配路径",.text,"/"),WebWire.current(d,"modifier","匹配修饰符"),WebWire.current(d,"proxyPass","代理目标"),WebWire.current(d,"proxyHost","Host 头",.text,"$host"),WebWire.current(d,"sni","启用 SNI",.toggle),WebWire.current(d,"sslVerify","验证上游证书",.toggle),WebWire.current(d,"cache","缓存",.toggle),WebWire.current(d,"cacheTime","缓存时长",.number,"1"),WebWire.current(d,"cacheUnit","缓存单位",.choice(["s","m","h","d"]),"m")]}
-        else{fs += [WebWire.current(d,"type","匹配类型",.choice(["domain","path"]),"domain"),WebWire.current(d,"redirect","状态码",.choice(["301","302"]),"301"),SvcField("domainsText","匹配域名，每行一个",.longText,(d["domains"] as? [String] ?? []).joined(separator:"\n")),WebWire.current(d,"path","路径"),WebWire.current(d,"target","跳转目标"),SvcField("keepPath","保留路径",.toggle,(d["keepPath"] as? Bool ?? true) ? "true":"false")]}
+        if proxy{
+            let replacements=d["replaces"] as? [String:String] ?? [:], time=SvcValues.int(d["cacheTime"]),serverTime=SvcValues.int(d["serverCacheTime"])
+            fs += [SvcField("enable","启用反向代理",.toggle,(d["enable"] as? Bool ?? true) ? "true":"false"),WebWire.current(d,"match","匹配路径",.text,"/"),WebWire.current(d,"modifier","匹配修饰符"),WebWire.current(d,"proxyPass","代理目标",.text,"http://"),WebWire.current(d,"proxyHost","Host 头",.text,"$host"),WebWire.current(d,"proxySSLName","上游 TLS 主机名"),WebWire.current(d,"sni","启用 SNI",.toggle),WebWire.current(d,"sslVerify","验证上游证书",.toggle)]
+            fs += [SvcField("serverCache","启用服务器缓存",.toggle,serverTime>0 ? "true":"false"),SvcField("serverCacheTime","服务器缓存时长",.number,String(max(1,serverTime)),true,when:"serverCache"),SvcField("serverCacheUnit","服务器缓存单位",.choice(["s","m","h","d"]),SvcValues.first(d,["serverCacheUnit"]).isEmpty ? "m":SvcValues.text(d["serverCacheUnit"]),when:"serverCache"),SvcField("browserCache","浏览器缓存",.choices([("保留现状","noModify"),("启用","enable"),("禁用","disable")]),time>0 ? "enable":"noModify"),SvcField("cacheTime","浏览器缓存时长",.number,String(max(1,time))),WebWire.current(d,"cacheUnit","浏览器缓存单位",.choice(["s","m","h","d"]),"h")]
+            fs += [WebWire.current(d,"cors","跨域访问",.toggle),SvcField("allowOrigins","允许的来源",.text,SvcValues.first(d,["allowOrigins"]).isEmpty ? "*":SvcValues.text(d["allowOrigins"]),true,when:"cors"),SvcField("allowMethods","允许的方法，逗号分隔",.text,SvcValues.first(d,["allowMethods"]).isEmpty ? "GET,POST,OPTIONS":SvcValues.text(d["allowMethods"]),when:"cors"),SvcField("allowHeaders","允许的标头",.text,SvcValues.text(d["allowHeaders"]),when:"cors"),SvcField("allowCredentials","允许凭据",.toggle,d["allowCredentials"] as? Bool==true ? "true":"false",when:"cors"),SvcField("preflight","响应预检请求",.toggle,d["preflight"] as? Bool==true ? "true":"false",when:"cors"),SvcField("replacements","响应替换，每行 原文=>替换",.longText,replacements.keys.sorted().map{$0+"=>"+(replacements[$0] ?? "")}.joined(separator:"\n"))]
+        }
+        else{fs += [WebWire.current(d,"type","匹配类型",.choice(["domain","path","404"]),"domain"),WebWire.current(d,"redirect","状态码",.choice(["301","302"]),"301"),SvcField("domainsText","匹配域名，每行一个",.longText,(d["domains"] as? [String] ?? []).joined(separator:"\n")),WebWire.current(d,"path","路径"),WebWire.current(d,"target","跳转目标"),SvcField("keepPath","保留路径",.toggle,(d["keepPath"] as? Bool ?? true) ? "true":"false")]}
         return SvcEditor("规则设置",fs){v in var b=d.merging(v){_,n in n};b["operate"]=d.isEmpty ? "create":"edit";b["enable"]=d["enable"] ?? true
-            if proxy{b["id"]=id;guard !SvcValues.text(b["proxyPass"]).isEmpty else{throw SvcProblem("缺少上游代理地址。")};if b["replaces"]==nil{b["replaces"]=[String:String]()}}
+            if proxy {
+                b["id"]=id;b["enable"]=v["enable"]
+                guard !SvcValues.text(b["match"]).isEmpty,!SvcValues.text(b["proxyHost"]).isEmpty,let u=URLComponents(string:SvcValues.text(b["proxyPass"])),let scheme=u.scheme,["http","https"].contains(scheme),let host=u.host,!host.isEmpty else{throw SvcProblem("请输入匹配路径、Host 头和完整的 HTTP(S) 上游地址。")}
+                b["proxyProtocol"]=scheme+"://";b["proxyAddress"]=host+(u.port.map{":\($0)"} ?? "")
+                let server=b.removeValue(forKey:"serverCache") as? Bool==true, browser=SvcValues.text(b["browserCache"])
+                if server && SvcValues.int(b["serverCacheTime"])<1{throw SvcProblem("服务器缓存时间必须为正数。")}
+                if !server {b["serverCacheTime"]=0;b["serverCacheUnit"]="m"}
+                if browser=="enable" && SvcValues.int(b["cacheTime"])<1{throw SvcProblem("浏览器缓存时间必须为正数。")}
+                if browser != "enable"{b["cacheTime"]=0;b["cacheUnit"]=""}
+                b["cache"]=server || browser=="enable" || (browser=="noModify" && d["cache"] as? Bool == true)
+                if b["cors"] as? Bool != true{for k in ["allowOrigins","allowMethods","allowHeaders"]{b[k]=""};b["allowCredentials"]=false;b["preflight"]=false}
+                let list=try RuntimeWire.pairs(SvcValues.text(b.removeValue(forKey:"replacements")),keys:["a","b"],sep:"=>");var pairs=[String:String]();for entry in list{pairs[SvcValues.text(entry["a"])]=SvcValues.text(entry["b"])};b["replaces"]=pairs
+            }
             else{b["websiteID"]=id;b["domains"]=SvcValues.lines(SvcValues.text(b.removeValue(forKey:"domainsText")));b["redirectRoot"]=false;guard !SvcValues.text(b["target"]).isEmpty else{throw SvcProblem("缺少跳转目标。")}}
             _=try await api.request("POST",root+"/update",body:b)
         }
@@ -89,7 +106,7 @@ struct WebsiteResources:View{
     var body:some View{SvcFetch(load:{try await api.request("GET",WebWire.base+"/resource/\(id)")}){v in let rows=SvcValues.rows(v)
         List{ForEach(rows.indices,id:\.self){i in SvcRow(rows[i],headline:["name"],sub:["type","resourceID"])}
             NavigationLink("变更关联数据库"){SvcFetch(load:{try await api.request("GET",WebWire.base+"/databases")}){v in let dbs=SvcValues.rows(v);List{ForEach(dbs.indices,id:\.self){i in let d=dbs[i];SvcAction("关联 "+SvcValues.first(d,["name","databaseName"])){_=try await api.request("POST",WebWire.base+"/databases",body:["websiteID":id,"databaseID":SvcValues.int(d["id"]),"databaseType":SvcValues.text(d["type"])])}};SvcAction("解除关联",destructive:true){_=try await api.request("POST",WebWire.base+"/databases",body:["websiteID":id,"databaseID":0,"databaseType":""])}}}}
-            if siteType=="runtime"{NavigationLink("切换 PHP 运行环境"){SvcFetch(load:{try await api.request("POST","/api/v2/runtimes/search",body:["page":1,"pageSize":200,"type":"php"])}){v in let a=SvcValues.rows(v);List{ForEach(a.indices,id:\.self){i in SvcAction(SvcValues.text(a[i]["name"]),detail:"更换网站关联的 PHP 运行环境。"){_=try await api.request("POST",WebWire.base+"/php/version",body:["websiteID":id,"runtimeID":SvcValues.int(a[i]["id"])])}}}}}}
+            if siteType=="runtime" || siteType=="static"{NavigationLink("切换 PHP 或静态模式"){SvcFetch(load:{try await api.request("POST","/api/v2/runtimes/search",body:["page":1,"pageSize":200,"type":"php"])}){v in let a=SvcValues.rows(v);List{SvcAction("切换为静态网站",detail:"此网站将不再通过 PHP 处理请求。"){_=try await api.request("POST",WebWire.base+"/php/version",body:["websiteID":id,"runtimeID":0])};ForEach(a.indices,id:\.self){i in SvcAction(SvcValues.text(a[i]["name"]),detail:"更换网站关联的 PHP 运行环境。"){_=try await api.request("POST",WebWire.base+"/php/version",body:["websiteID":id,"runtimeID":SvcValues.int(a[i]["id"])])}}}}}}
         }.navigationTitle("关联资源")
     }}
 }

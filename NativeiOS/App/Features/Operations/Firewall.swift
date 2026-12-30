@@ -27,7 +27,7 @@ struct OpFirewall {
     if opBool(d, "queued") {
       let tid = opText(d, "taskID")
       try opNeed(!tid.isEmpty, "已排队但面板未返回任务标识，请刷新状态。")
-      return OpJobReceipt(api: api, id: tid)
+      return OpJobReceipt(api: api, id: tid, unifiedFirewall: true)
     }
     return response
   }
@@ -96,14 +96,26 @@ struct FirewallHome: View {
           }
         }
         if let tid = d["lifecycleTaskID"] as? String, !tid.isEmpty {
-          NavigationLink("服务操作日志") { OpTaskLog(api: api, id: tid) }
+          NavigationLink("服务操作日志") { OpTaskLog(api: api, id: tid, unifiedFirewall: true) }
         }
       }
     }
   }
 }
+func opReadJob(_ api: PanelAPI, id: String, unifiedFirewall: Bool) async throws -> Any {
+  let payload: OpMap = ["taskID": id, "page": 1, "pageSize": 500, "latest": true]
+  if unifiedFirewall { return try await opPost(api, "logs/tasks/read", payload) }
+  let b = payload.merging(["type": "task"]) { _, v in v }
+  let q = ["operateNode": "local"]
+  do {
+    return try await api.request("POST", "/api/v2/files/read/task", body: b, query: q)
+  } catch let e as PanelAPIError where e.status == 404 || e.status == 405 {
+    return try await api.request("POST", "/api/v2/files/read", body: b, query: q)
+  }
+}
 struct OpTaskLog: View {
   let api: PanelAPI, id: String
+  var unifiedFirewall = false
   @State private var data: OpMap?, error = "", generation = 0, legacy = false, tracking = false
   var body: some View {
     List {
@@ -131,8 +143,7 @@ struct OpTaskLog: View {
     legacy = false
     do {
       while !Task.isCancelled {
-        let raw = try await opPost(
-          api, "logs/tasks/read", ["taskID": id, "page": 1, "pageSize": 500, "latest": true])
+        let raw = try await opReadJob(api, id: id, unifiedFirewall: unifiedFirewall)
         guard let d = raw as? OpMap else { throw OpError("无法识别任务日志。") }
         try Task.checkCancellation()
         data = d

@@ -78,6 +78,35 @@ final class OperationsTests: XCTestCase {
     XCTAssertEqual(paths, ["/api/v2/hosts/firewall/settings", "/api/v2/hosts/firewall/batch"])
     XCTAssertEqual(opLegacy(["address": "Anywhere"], "port", "remove")["address"] as? String, "")
   }
+  func testJobLogCompatibilityFallsBackOnlyOnMissingPath() async throws {
+    let api = api()
+    var paths = [String]()
+    var nodes = [String]()
+    OperationsURLFixture.reply = { r in
+      let p = r.url!.path
+      paths.append(p)
+      nodes.append(
+        URLComponents(url: r.url!, resolvingAgainstBaseURL: false)?.queryItems?.first(where: {
+          $0.name == "operateNode"
+        })?.value ?? "")
+      return p.hasSuffix("/task")
+        ? (405, ["code": 405]) : (200, ["code": 200, "data": ["lines": ["fixture"]]])
+    }
+    let log = opMap(try await opReadJob(api, id: "fixture", unifiedFirewall: false))
+    XCTAssertEqual(opLines(log, "lines"), ["fixture"])
+    XCTAssertEqual(paths, ["/api/v2/files/read/task", "/api/v2/files/read"])
+    XCTAssertEqual(nodes, ["local", "local"])
+    paths = []
+    OperationsURLFixture.reply = { r in
+      paths.append(r.url!.path)
+      return (401, ["code": 401])
+    }
+    do {
+      _ = try await opReadJob(api, id: "fixture", unifiedFirewall: false)
+      XCTFail("Auth error should stop without probing alternative URLs")
+    } catch let e as PanelAPIError { XCTAssertEqual(e.status, 401) }
+    XCTAssertEqual(paths, ["/api/v2/files/read/task"])
+  }
   func testScopeAndLogicalRuleExpansion() throws {
     XCTAssertEqual(try OpFirewallRules.scopes("nftables").count, 6)
     XCTAssertEqual(try OpFirewallRules.scopes("ufw").count, 1)

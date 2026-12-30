@@ -97,10 +97,34 @@ private struct MonoAbout:View {
                 Link("原项目使用条款",destination:URL(string:"https://github.com/nowubh/Mono-Dash/blob/main/TERMS.zh-CN.md")!)
             }
             Section("开源许可证") {
-                Link("Mono Dash · GPL-3.0",destination:URL(string:"https://github.com/nowubh/Mono-Dash/blob/main/LICENSE")!)
-                Link("SwiftTerm · MIT",destination:URL(string:"https://github.com/migueldeicaza/SwiftTerm/blob/main/LICENSE")!)
+                NativeLicenseLink(name: "Mono Dash · GPL-3.0", resource: "MonoDash-GPL")
+                NativeLicenseLink(name: "SwiftTerm · MIT", resource: "SwiftTerm-LICENSE")
+                NativeLicenseLink(name: "RevenueCat · MIT", resource: "RevenueCat-MIT")
             }
         }.navigationTitle("关于")
+    }
+}
+private struct NativeLicenseLink: View {
+    let name: String
+    let resource: String
+
+    var body: some View {
+        NavigationLink(name) {
+            ScrollView {
+                if let url = Bundle.main.url(forResource: resource, withExtension: "txt"),
+                   let text = try? String(contentsOf: url, encoding: .utf8) {
+                    Text(verbatim: text)
+                        .font(.footnote)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding()
+                } else {
+                    ContentUnavailableView("未找到许可文本", systemImage: "doc.text")
+                }
+            }
+            .navigationTitle(name)
+            .navigationBarTitleDisplayMode(.inline)
+        }
     }
 }
 private struct PortableProfiles:FileDocument {

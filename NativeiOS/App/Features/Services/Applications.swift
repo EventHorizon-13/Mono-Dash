@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import SwiftUI
+import ImageIO
 
 enum AppWire {
     static let root="/api/v2/apps"
@@ -40,7 +41,7 @@ struct AppsHome:View{
         let installed=category != 0
         VStack(spacing:0){
             Picker("分类",selection:$category){Text("商店").tag(0);Text("已安装").tag(1);Text("可更新").tag(2)}.pickerStyle(.segmented).padding(.horizontal)
-            SvcPaged("应用商店",api,AppWire.root+(installed ? "/installed/search":"/search"),headline:["appName","name","key"],sub:installed ? ["version","status"]:["shortDescZh","shortDescEn"],body:{p,s in AppWire.search(p,s,installed:installed,updates:category==2,tag:tag)}){ r in
+            SvcPaged("应用商店",api,AppWire.root+(installed ? "/installed/search":"/search"),headline:["appName","name","key"],sub:installed ? ["version","status"]:["description","shortDescZh"],image:{r in AnyView(ServiceAppIcon(api:api,r:r))},body:{p,s in AppWire.search(p,s,installed:installed,updates:category==2,tag:tag)}){ r in
                 if installed{AppInstanceView(api:api,r:r)}else{StoreDetails(api:api,key:SvcValues.text(r["key"]))}
             }.id("\(category):\(tag)")
         }.toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
@@ -62,12 +63,15 @@ struct StoreDetails:View{
 }
 struct AppInstallPage:View{
     let api:PanelAPI,name:String,appID:Int,version:String
-    var body:some View{SvcFetch(load:{try await api.request("GET",AppWire.root+"/detail/\(appID)/\(SvcValues.path(version))/app")}){v in
+    var body:some View{SvcFetch(load:{var d=try await api.request("GET",AppWire.root+"/detail/\(appID)/\(SvcValues.path(version))/app") as? SvcData ?? [:]
+        d["deviceLimit"]=try? await api.request("GET","/api/v2/containers/limit");d["defaults"]=try? await api.request("GET","/api/v2/core/settings/apps/store/config");return d}){v in
         let cfg=v as? SvcData ?? [:],schema=(cfg["params"] as? SvcData)?["formFields"] as? [SvcData] ?? []
-        SvcEditor("安装 \(name)",[SvcField("name","实例名称",.text,name,true)]+AppWire.fields(schema)+[
-            SvcField("containerName","容器名称"),SvcField("allowPort","对外开放端口",.toggle),SvcField("pullImage","拉取镜像",.toggle,"true"),SvcField("specifyIP","绑定地址"),SvcField("cpuQuota","CPU 限额",.number,"0"),SvcField("memoryLimit","内存上限 (MB)",.number,"0"),SvcField("restartPolicy","重启策略",.choice(["always","unless-stopped","on-failure","no"]),"always"),SvcField("editCompose","使用下面的 Compose",.toggle),SvcField("dockerCompose","Compose",.longText,SvcValues.text(cfg["dockerCompose"]))
-        ],confirm:"将在当前节点安装 \(name) \(version)。"){ vals in
-            var b=vals.filter{!$0.key.hasPrefix("p:")};b["appDetailId"]=SvcValues.int(cfg["id"]);b["params"]=AppWire.params(vals,schema:schema);b["version"]=version;b["taskID"]=UUID().uuidString;b["advanced"]=true;b["memoryUnit"]="M";b["gpuConfig"]=false;b["pushNode"]=false;b["nodes"]=[String]();b["appID"]=""
+        SvcJobEditor(api,"安装 \(name)",[SvcField("name","实例名称",.text,name,true)]+AppWire.fields(schema)+[
+            SvcField("containerName","容器名称"),SvcField("allowPort","对外开放端口",.toggle,(cfg["defaults"] as? SvcData)?["installAllowPort"] as? String=="Enable" ? "true":"false"),SvcField("pullImage","拉取镜像",.toggle,"true"),SvcField("specifyIP","绑定地址"),SvcField("cpuQuota","CPU 限额",.number,"0"),SvcField("memoryLimit","内存上限 (MB)",.number,"0"),SvcField("restartPolicy","重启策略",.choice(["always","unless-stopped","on-failure","no"]),"always"),SvcField("editCompose","使用下面的 Compose",.toggle),SvcField("dockerCompose","Compose",.longText,SvcValues.text(cfg["dockerCompose"]))
+        ],confirm:"将在当前节点安装 \(name) \(version)。"){ vals,job in
+            let limit=cfg["deviceLimit"] as? SvcData ?? [:],c=SvcValues.int(vals["cpuQuota"]),m=SvcValues.int(vals["memoryLimit"])
+            guard c>=0,m>=0 else{throw SvcProblem("资源上限不能为负数。")};if !limit.isEmpty{guard c<=SvcValues.int(limit["cpu"]),m<=SvcValues.int(limit["memory"])/1_048_576 else{throw SvcProblem("CPU 或内存上限超出当前主机容量。")}}
+            var b=vals.filter{!$0.key.hasPrefix("p:")};b["appDetailId"]=SvcValues.int(cfg["id"]);b["params"]=AppWire.params(vals,schema:schema);b["version"]=version;b["taskID"]=job;b["advanced"]=true;b["memoryUnit"]="M";b["gpuConfig"]=false;b["pushNode"]=false;b["nodes"]=[String]();b["appID"]=""
             _=try await api.request("POST",AppWire.root+"/install",body:b)
         }
     }}
@@ -91,7 +95,7 @@ struct AppInstanceView:View{
                 let label=["start":"启动","stop":"停止","restart":"重启","reload":"重载","rebuild":"重建容器","favorite":(r["favorite"] as? Bool==true ? "取消收藏":"收藏")][op] ?? op
                 SvcAction(label,detail:SvcValues.text(r["name"]),destructive:["stop","rebuild"].contains(op)){_=try await api.request("POST",AppWire.root+"/installed/op",body:AppWire.installedOp(r,op))}
             }}
-            Section{NavigationLink("卸载应用"){SvcEditor("卸载应用",[SvcField("deleteDB","同时删除数据库",.toggle),SvcField("deleteBackup","删除备份",.toggle),SvcField("deleteImage","删除镜像",.toggle),SvcField("forceDelete","强制卸载",.toggle)],confirm:"将卸载此应用。已选择删除的数据不可恢复。"){v in var b=v;b["operate"]="delete";b["installId"]=id;b["detailId"]=SvcValues.int(r["appDetailID"]);b["taskID"]=UUID().uuidString;_=try await api.request("POST",AppWire.root+"/installed/op",body:b)}}}
+            Section{NavigationLink("卸载应用"){SvcJobEditor(api,"卸载应用",[SvcField("deleteDB","同时删除数据库",.toggle),SvcField("deleteBackup","删除备份",.toggle),SvcField("deleteImage","删除镜像",.toggle),SvcField("forceDelete","强制卸载",.toggle)],confirm:"将卸载此应用。已选择删除的数据不可恢复。"){v,job in var b=v;b["operate"]="delete";b["installId"]=id;b["detailId"]=SvcValues.int(r["appDetailID"]);b["taskID"]=job;_=try await api.request("POST",AppWire.root+"/installed/op",body:b)}}}
         }.navigationTitle(SvcValues.first(r,["name","appName"]))
     }
 }
@@ -110,9 +114,11 @@ struct AppVersions:View{
     let api:PanelAPI,r:SvcData
     var body:some View{SvcFetch(load:{try await api.request("POST",AppWire.root+"/installed/update/versions",body:["appInstallID":SvcValues.int(r["id"])])}){value in
         let versions=SvcValues.rows(value)
-        List{if versions.isEmpty{Text("没有可升级版本")}; ForEach(versions.indices,id:\.self){i in let v=versions[i],ver=SvcValues.text(v["version"])
+        List{SvcAction("忽略此应用的所有更新",detail:"可从商店设置恢复提示。"){_=try await api.request("POST",AppWire.root+"/installed/ignore",body:["scope":"all","appID":SvcValues.int(r["appID"]),"appDetailID":SvcValues.int(r["appDetailID"])])};if versions.isEmpty{Text("没有可升级版本")}; ForEach(versions.indices,id:\.self){i in let v=versions[i],ver=SvcValues.text(v["version"])
             Section(ver){
-                SvcAction("备份并更新至 \(ver)",detail:"更新时服务会暂时中断。"){_=try await api.request("POST",AppWire.root+"/installed/op",body:["operate":"upgrade","installId":SvcValues.int(r["id"]),"detailId":SvcValues.int(v["detailId"]),"version":ver,"dockerCompose":SvcValues.text(v["dockerCompose"]),"taskID":UUID().uuidString,"backup":true,"pullImage":true])}
+                NavigationLink("更新至 "+ver){SvcFetch(load:{let raw=try await api.request("POST",AppWire.root+"/installed/update/versions",body:["appInstallID":SvcValues.int(r["id"]),"updateVersion":ver]);guard let match=SvcValues.rows(raw).first(where:{SvcValues.text($0["version"])==ver}) else{throw SvcProblem("该版本已不再可用。")};return match}){raw in
+                    let d=raw as? SvcData ?? [:];SvcJobEditor(api,"升级到 "+ver,[SvcField("backup","升级前备份",.toggle,"true"),SvcField("pullImage","拉取镜像",.toggle,"true"),SvcField("dockerCompose","Compose 配置",.longText,SvcValues.text(d["dockerCompose"]))],confirm:"即将变更容器，服务可能中断。"){val,job in var payload=val;payload["installId"]=SvcValues.int(r["id"]);payload["detailId"]=SvcValues.int(d["detailId"]);payload["taskID"]=job;payload["version"]=ver;payload["operate"]="upgrade";_=try await api.request("POST",AppWire.root+"/installed/op",body:payload)}
+                }}
                 SvcAction("忽略此版本"){_=try await api.request("POST",AppWire.root+"/installed/ignore",body:["appID":SvcValues.int(r["appID"]),"appDetailID":SvcValues.int(v["detailId"]),"scope":"version"])}
             }}
         }.navigationTitle("更新")
@@ -128,5 +134,18 @@ struct StoreSettings:View{
             Section("同步"){ForEach(["remote","local"],id:\.self){s in SvcAction(s=="remote" ? "同步远程商店":"同步本地商店"){_=try await api.request("POST",AppWire.root+"/sync/"+s,body:["taskID":UUID().uuidString])}}}
             NavigationLink("管理忽略列表"){SvcFetch(load:{try await api.request("GET",AppWire.root+"/ignored/detail")}){v in List{ForEach(Array(SvcValues.rows(v).enumerated()),id:\.offset){_,row in SvcAction("恢复 "+SvcValues.first(row,["name","version","ID"])){_=try await api.request("POST",AppWire.root+"/ignored/cancel",body:["id":SvcValues.int(row["ID"])])}}}}}
         }.navigationTitle("商店设置")
+    }}
+}
+
+/// A genuine scale-limited raster artwork, not an HTML icon or an external tracking URL.
+private struct ServiceAppIcon:View{
+    let api:PanelAPI,r:SvcData
+    @State private var icon:UIImage?
+    private var key:String{SvcValues.first(r,["key","appKey","name"])}
+    var body:some View{Group{if let icon{Image(uiImage:icon).resizable().scaledToFit()}else{Image(systemName:"shippingbox").foregroundStyle(.secondary)}}.frame(width:38,height:38).accessibilityHidden(true).task(id:key){
+        var data:Data?
+        if let s=r["icon"] as? String,s.utf8.count<2_800_000,!s.isEmpty{let tail=s.hasPrefix("data:") ? String(s.split(separator:",",maxSplits:1).last ?? ""):s;data=Data(base64Encoded:tail)}
+        if data==nil,!key.isEmpty,let req=try? api.signedRequest("GET",AppWire.root+"/icon/"+SvcValues.path(key)),let (raw,response)=try? await api.session.data(for:req),let h=response as? HTTPURLResponse,(200..<300).contains(h.statusCode),raw.count<=2_000_000{data=raw}
+        guard !Task.isCancelled,let data,let src=CGImageSourceCreateWithData(data as CFData,nil),let img=CGImageSourceCreateThumbnailAtIndex(src,0,[kCGImageSourceThumbnailMaxPixelSize:114,kCGImageSourceCreateThumbnailFromImageAlways:true] as CFDictionary) else{icon=nil;return};icon=UIImage(cgImage:img)
     }}
 }

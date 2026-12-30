@@ -332,34 +332,66 @@ struct OpDockerLog: View {
 }
 struct OpContainerMonitor: View {
   let api: PanelAPI, id: String
-  struct Sample: Identifiable { let id = UUID(), time: Date, cpu: Double }
-  @State private var samples = [Sample](), stats: OpMap = [:], err = ""
+  struct Sample: Identifiable { let id = UUID(), time: Date, values: [String: Double] }
+  struct Metric: Identifiable {
+    var id: String { title }
+    let title: String, unit: String, series: [(String, String)]
+  }
+  static let metrics = [
+    Metric(title: "CPU", unit: "%", series: [("cpuPercent", "CPU")]),
+    Metric(title: "内存", unit: "MB", series: [("memory", "内存")]),
+    Metric(title: "网络", unit: "KB", series: [("networkRX", "接收"), ("networkTX", "发送")]),
+    Metric(title: "磁盘 I/O", unit: "MB", series: [("ioRead", "读取"), ("ioWrite", "写入")]),
+  ]
+  @State private var samples = [Sample](), err = "", interval = 2
+  @Environment(\.scenePhase) private var scene
   var body: some View {
     List {
-      Section("CPU (%)") {
-        Chart(samples) { s in LineMark(x: .value("时间", s.time), y: .value("CPU", s.cpu)) }.frame(
-          height: 160)
-      }
-      Section("实时指标") {
-        OpFacts(
-          stats,
-          [
-            ("cpuPercent", "CPU (%)"), ("memory", "内存"), ("cache", "缓存"), ("ioRead", "磁盘读取"),
-            ("ioWrite", "磁盘写入"), ("networkRX", "网络接收"), ("networkTX", "网络发送"), ("shotTime", "采样时间"),
-          ])
+      Picker("采样间隔", selection: $interval) {
+        ForEach([1, 2, 5, 10], id: \.self) { Text(String($0) + " 秒").tag($0) }
       }
       if !err.isEmpty { Text(err).foregroundStyle(.red) }
-    }.navigationTitle("资源监控").task {
+      if samples.isEmpty && err.isEmpty { ProgressView("等待服务器采样") }
+      ForEach(Self.metrics) { m in
+        Section(m.title + " (" + m.unit + ")") {
+          ForEach(m.series, id: \.0) { item in
+            LabeledContent(
+              item.1,
+              value: samples.last?.values[item.0].map { String(format: "%.2f", $0) + " " + m.unit }
+                ?? "—")
+          }
+          if !samples.isEmpty {
+            Chart {
+              ForEach(m.series, id: \.0) { item in
+                ForEach(samples) { sample in
+                  if let value = sample.values[item.0] {
+                    LineMark(
+                      x: .value("时间", sample.time), y: .value(m.title, value),
+                      series: .value("指标", item.1)
+                    ).foregroundStyle(by: .value("指标", item.1))
+                  }
+                }
+              }
+            }.chartLegend(.hidden).frame(height: 104)
+          }
+        }
+      }
+    }.navigationTitle("资源监控").task(id: "\(interval):\(scene == .active)") {
+      guard scene == .active else { return }
       while !Task.isCancelled {
         do {
           let v = opMap(try await opGet(api, "containers/stats/" + opHref(id)))
+          let values = v.compactMapValues { (any: Any) -> Double? in
+            guard let n = Double(opString(any)), n.isFinite else { return nil }
+            return n
+          }
+          try opNeed(!values.isEmpty, "面板没有返回数值指标。")
           try Task.checkCancellation()
-          stats = v
-          samples.append(Sample(time: Date(), cpu: Double(opText(v, "cpuPercent")) ?? 0))
+          samples.append(Sample(time: Date(), values: values))
           if samples.count > 60 { samples.removeFirst() }
           err = ""
         } catch { if !Task.isCancelled { err = error.localizedDescription } }
-        do { try await Task.sleep(for: .seconds(3)) } catch { break }
+        do { try await Task.sleep(for: .seconds(interval)) } catch { break }
       }
     }
   }

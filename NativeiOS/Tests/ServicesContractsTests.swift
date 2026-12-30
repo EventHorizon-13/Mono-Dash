@@ -35,6 +35,20 @@ final class ServicesContractsTests: XCTestCase {
         XCTAssertEqual((tunnel["servers"] as? [SvcData])?.first?["server"] as? String,"db.internal:5432")
         XCTAssertEqual((tunnel["domains"] as? [SvcData])?.count,0)
     }
+    func testManagementAddressDropsPanelSecretsAndPrefixes() throws {
+        let base=try XCTUnwrap(URL(string:"https://example.invalid/panel?token=fixture#workspace"))
+        XCTAssertNil(DBWire.managerURL(base,port:0));XCTAssertNil(DBWire.managerURL(base,port:65536))
+        let a=try XCTUnwrap(DBWire.managerURL(base,port:8081))
+        XCTAssertEqual(a.absoluteString,"http://example.invalid:8081")
+        XCTAssertNil(a.query);XCTAssertNil(a.user);XCTAssertNil(a.password)
+    }
+    func testSiteOptionalServicesOnlyWhenValid() throws {
+        let plain:SvcData=["alias":"site","listen":80,"webSiteGroupID":"2","domainsText":"example.invalid"]
+        let withFTP=plain.merging(["enableFtp":true,"ftpUser":"user","ftpPassword":"密码"]){_,n in n}
+        XCTAssertEqual((try WebWire.site(withFTP,kind:"static"))["ftpPassword"] as? String,Data("密码".utf8).base64EncodedString())
+        XCTAssertThrowsError(try WebWire.site(plain.merging(["enableSSL":true]){_,n in n},kind:"static"))
+        XCTAssertThrowsError(try WebWire.site(plain.merging(["createDb":true]){_,n in n},kind:"runtime"))
+    }
     func testDBCredentialsUseUtf8AndNeverMutateInput(){
         let input:SvcData=["password":"中文 1","name":"db","superUser":false]
         let payload=DBWire.create(input,from:"remote",database:"pgsql")
@@ -44,7 +58,7 @@ final class ServicesContractsTests: XCTestCase {
     func testRuntimePortsAndMountsPreserveIPv6AndEquals() throws{
         let ports=try RuntimeWire.ports("8000|80|::1\n443|443|")
         XCTAssertEqual(ports[0]["hostIP"] as? String,"::1");XCTAssertEqual(ports[1]["containerPort"] as? Int,443)
-        XCTAssertThrowsError(try RuntimeWire.ports("65536|80|::"));XCTAssertThrowsError(try RuntimeWire.ports("0|80|"))
+        XCTAssertThrowsError(try RuntimeWire.ports("65536|80|::"));XCTAssertThrowsError(try RuntimeWire.ports("0|80|"));XCTAssertThrowsError(try RuntimeWire.ports("80|1000|\n80|1001|"));XCTAssertEqual(ports[1]["hostIP"] as? String,"127.0.0.1")
         let e=try RuntimeWire.pairs("VAR=a=b",keys:["key","value"]);XCTAssertEqual(e.first?["value"] as? String,"a=b")
         let m=try RuntimeWire.pairs("/volume:1|/app",keys:["source","target"],sep:"|");XCTAssertEqual(m.first?["source"] as? String,"/volume:1");XCTAssertThrowsError(try RuntimeWire.pairs("missing",keys:["key","value"]))
     }

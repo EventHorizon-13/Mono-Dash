@@ -3,7 +3,10 @@ import Foundation
 import SwiftUI
 
 typealias OpLoad = () async throws -> Any
-struct OpJobReceipt { let api: PanelAPI, id: String }
+struct OpJobReceipt {
+  let api: PanelAPI, id: String
+  var unifiedFirewall = false
+}
 typealias OpSend = (OpMap) async throws -> Any
 struct OpPart: Identifiable {
   let id: String, title: String, choices: [String], optionsKey: String?, required: Bool
@@ -80,7 +83,9 @@ struct OpForm: View {
           Label("请求已被面板接受", systemImage: "checkmark.circle")
           if !result.isEmpty { Text(result).textSelection(.enabled) }
           if let receipt {
-            NavigationLink("查看任务进度和日志") { OpTaskLog(api: receipt.api, id: receipt.id) }
+            NavigationLink("查看任务进度和日志") {
+              OpTaskLog(api: receipt.api, id: receipt.id, unifiedFirewall: receipt.unifiedFirewall)
+            }
           }
         }
       }
