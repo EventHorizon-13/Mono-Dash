@@ -171,7 +171,13 @@ struct SvcPaged<Detail:View>:View{
 struct SvcRow:View {
     let r:SvcData,headline:[String],sub:[String]
     init(_ r:SvcData,headline:[String],sub:[String]=[]){self.r=r;self.headline=headline;self.sub=sub}
-    var body:some View{VStack(alignment:.leading,spacing:4){Text(SvcValues.first(r,headline)).font(.body);let s=sub.map{SvcValues.text(r[$0])}.filter{!$0.isEmpty}.joined(separator:" · ");if !s.isEmpty{Text(s).font(.caption).foregroundStyle(.secondary)}}}
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(SvcValues.first(r, headline)).font(.body.weight(.medium))
+            let subtitle = sub.map { SvcValues.text(r[$0]) }.filter { !$0.isEmpty }.joined(separator: " · ")
+            if !subtitle.isEmpty { Text(subtitle).font(.footnote).foregroundStyle(.secondary) }
+        }.padding(.vertical, 3)
+    }
 }
 struct SvcFacts:View{
     let data:SvcData,keys:[(String,String)]

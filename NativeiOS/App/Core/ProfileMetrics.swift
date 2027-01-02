@@ -31,3 +31,35 @@ struct ProfileSnapshot {
         return Self(host:base["hostname"] as? String ?? "", distro:(base["prettyDistro"] as? String) ?? (base["os"] as? String) ?? "", uptime:current["timeSinceUptime"] as? String ?? "", ip:base["ipV4Addr"] as? String ?? "", processes:sysInt(current["procs"]), cpu:sysNum(current["cpuUsedPercent"]), ram:sysNum(current["memoryUsedPercent"]), disk:sysNum(primary?["usedPercent"]), counts:counts)
     }
 }
+
+/// Short, in-memory history from the existing list polling loop. No extra requests.
+struct ProfilePoint: Identifiable {
+    var id: Date { time }
+    let time: Date
+    let percent: Double
+}
+
+struct ProfileTrace {
+    private var endpoint: URL?
+    private var values: [ProfilePoint] = []
+    func points(for url: URL) -> [ProfilePoint] { endpoint == url ? values : [] }
+
+    mutating func append(_ value: Double?, for url: URL, at time: Date, interval: Int) {
+        if url != endpoint {
+            values.removeAll()
+            endpoint = url
+        }
+        guard let value, value.isFinite, value >= 0 else {
+            values.removeAll()
+            return
+        }
+        if let last = values.last {
+            let elapsed = time.timeIntervalSince(last.time)
+            if elapsed <= 0 || elapsed > Double(max(1, min(interval, 300))) * 2.5 {
+                values.removeAll()
+            }
+        }
+        values.append(ProfilePoint(time: time, percent: value))
+        if values.count > 32 { values.removeFirst(values.count - 32) }
+    }
+}

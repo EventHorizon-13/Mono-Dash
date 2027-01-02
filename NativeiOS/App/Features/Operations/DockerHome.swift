@@ -18,41 +18,54 @@ struct ContainersHome: View {
   var body: some View {
     OpReader("容器", load: { try await opGet(api, "containers/docker/status") }) { v in
       let docker = opMap(v)
-      Section("Docker") {
-        LabeledContent(
-          "服务",
-          value: opBool(docker, "isActive") ? "运行中" : (opBool(docker, "isExist") ? "未运行" : "未安装"))
-        NavigationLink("引擎设置") { OpEngine(api: api) }
+      let active = opBool(docker, "isActive")
+      Section {
+        NavigationLink {
+          OpEngine(api: api)
+        } label: {
+          HStack(spacing: 12) {
+            PanelSymbol(name: "shippingbox.fill", size: 46)
+            VStack(alignment: .leading, spacing: 4) {
+              Text("Docker").font(.title3.bold())
+              PanelStatus(title: active ? "运行中" : (opBool(docker, "isExist") ? "未运行" : "未安装"),
+                          active: active)
+            }
+            Spacer()
+            Text("引擎设置").font(.subheadline).foregroundStyle(.secondary)
+          }.padding(.vertical, 6)
+        }
       }
-      if opBool(docker, "isActive") {
+      if active {
         Section("工作负载") {
-          NavigationLink {
-            OpContainerList(api: api)
-          } label: {
-            Label("容器", systemImage: "shippingbox")
+          NavigationLink { OpContainerList(api: api) } label: {
+            PanelDestination(title: "容器", symbol: "shippingbox")
           }
-          NavigationLink {
-            OpComposeList(api: api)
-          } label: {
-            Label("编排", systemImage: "square.3.layers.3d")
+          NavigationLink { OpComposeList(api: api) } label: {
+            PanelDestination(title: "编排", symbol: "square.3.layers.3d")
           }
-          NavigationLink {
-            OpTemplateList(api: api)
-          } label: {
-            Label("编排模板", systemImage: "list.bullet.rectangle")
+          NavigationLink { OpTemplateList(api: api) } label: {
+            PanelDestination(title: "编排模板", symbol: "list.bullet.rectangle")
           }
         }
         Section("资源") {
-          NavigationLink("运行概览") { OpDockerOverview(api: api) }
-          NavigationLink {
-            OpImages(api: api)
-          } label: {
-            Label("镜像", systemImage: "square.stack.3d.up")
+          NavigationLink { OpDockerOverview(api: api) } label: {
+            PanelDestination(title: "运行概览", symbol: "chart.xyaxis.line")
           }
-          NavigationLink("镜像仓库") { OpRepos(api: api) }
-          NavigationLink("网络") { OpNetworks(api: api) }
-          NavigationLink("存储卷") { OpVolumes(api: api) }
-          NavigationLink("用量与回收") { OpDockerUsage(api: api) }
+          NavigationLink { OpImages(api: api) } label: {
+            PanelDestination(title: "镜像", symbol: "square.stack.3d.up")
+          }
+          NavigationLink { OpRepos(api: api) } label: {
+            PanelDestination(title: "镜像仓库", symbol: "tray.2")
+          }
+          NavigationLink { OpNetworks(api: api) } label: {
+            PanelDestination(title: "网络", symbol: "network")
+          }
+          NavigationLink { OpVolumes(api: api) } label: {
+            PanelDestination(title: "存储卷", symbol: "externaldrive")
+          }
+          NavigationLink { OpDockerUsage(api: api) } label: {
+            PanelDestination(title: "用量与回收", symbol: "chart.pie")
+          }
         }
       }
     }

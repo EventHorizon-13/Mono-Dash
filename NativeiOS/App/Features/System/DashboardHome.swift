@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import SwiftUI
-import Charts
 
 struct SysSample:Identifiable {
-    let id = UUID(); let time:Date; let cpu:Double?; let memory:Double?; let received:Double?; let sent:Double?
+    let id = UUID(); let time:Date; let cpu:Double?; let memory:Double?; let disk:Double?; let received:Double?; let sent:Double?
 }
 struct DashboardHome:View {
     let api:PanelAPI
@@ -23,7 +22,9 @@ struct DashboardHome:View {
     @State private var reset=0
     @State private var running=true
     @State private var serial=0
-    @State private var networkChart=false
+    @State private var metric: MonitorKind = .cpu
+    @State private var compare = false
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var distinguish
     @State private var interval=1
     @State private var fetchMillis:Int?
     var body:some View { List {
@@ -31,18 +32,48 @@ struct DashboardHome:View {
         if let fail { SysNotice(message:fail){reset+=1} }
         if !base.isEmpty || !current.isEmpty {
             overviewSection
-            chartsSection
+            detailsSection
+            hostSection
             ioSection
             resourcesSection
-            hostSection
             devicesSection
         }
-    }.navigationTitle("概览").toolbar { ToolbarItem(placement:.topBarTrailing){
-        Button { running.toggle() } label:{ Image(systemName:running ? "pause.circle":"play.circle") }.accessibilityLabel(running ? "暂停刷新":"继续刷新")
-        Menu {Picker("刷新频率",selection:$interval){ForEach([1,3,5,10],id:\.self){Text("\($0) 秒").tag($0)}}} label:{Image(systemName:"clock.arrow.2.circlepath")}.accessibilityLabel("采样间隔")
+    }
+    .listStyle(.plain)
+    .scrollContentBackground(.hidden)
+    .background(Color.monitorPaper)
+    .navigationTitle(api.server.name)
+    .navigationBarTitleDisplayMode(.large)
+    .toolbar { ToolbarItemGroup(placement: .topBarTrailing) {
+        Button { running.toggle() } label: {
+            Image(systemName: running ? "pause.fill" : "play.fill")
+        }
+        .accessibilityLabel(running ? Text("暂停刷新") : Text("继续刷新"))
+        .accessibilityIdentifier("dashboard.pause")
+        Menu {
+            Picker("采样间隔", selection: $interval) {
+                ForEach([1, 3, 5, 10], id: \.self) { Text("\($0) 秒").tag($0) }
+            }
+            if metric.comparison != nil {
+                Toggle("对比曲线", isOn: $compare)
+            }
+        } label: { Image(systemName: "ellipsis") }
+        .accessibilityLabel("更多")
     } }.task { await readOptions() }.task(id:"\(io)-\(net)-\(reset)-\(phase == .active)-\(isActive)-\(running)-\(interval)") {
         guard phase == .active,isActive else {return}
-        history=[]; prev=[:]; prevStamp=nil; stamp=nil
+        // Keep the last graph on screen while paused. Never combine counters across interfaces.
+        let source = [io, net]
+        if sampledSource != source {
+            sampledSource = source
+            history = []
+            prev = [:]
+            prevStamp = nil
+            stamp = nil
+            fetchMillis = nil
+            current = [:]
+            base = [:]
+        }
+        if !running && !current.isEmpty && fail == nil { return }
         await fetch(baseAlso:true)
         guard running else {return}
         while !Task.isCancelled {
@@ -51,39 +82,147 @@ struct DashboardHome:View {
         }
     }.refreshable { await fetch(baseAlso:true) }
     }
-    @ViewBuilder private var overviewSection:some View {
-        Section {
-            VStack(alignment:.leading,spacing:6) { Label(sysText(base["hostname"]),systemImage:"server.rack").font(.title2.bold())
-                if !api.server.name.isEmpty,api.server.name != sysText(base["hostname"]){Text(api.server.name).font(.subheadline).foregroundStyle(.secondary)}
-                Text(sysText(base["prettyDistro"],sysText(base["os"],sysText(base["platform"])))).foregroundStyle(.secondary)
-                if let up=sysInt(current["uptime"]),up>=0 {Text("已运行 \(up/86400) 天 \((up%86400)/3600) 小时").font(.caption).foregroundStyle(.secondary)}
-                if let fetchMillis {Text("请求耗时 \(fetchMillis) ms").font(.caption.monospacedDigit()).foregroundStyle(.secondary)}
-                if let stamp { Text("更新于 \(stamp.formatted(date:.omitted,time:.standard))").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
-            }.padding(.vertical,5)
-            SysMetric(label:"CPU",value:sysNum(current["cpuUsedPercent"]));SysMetric(label:"系统负载",value:sysNum(current["loadUsagePercent"]),detail:["load1","load5","load15"].map{sysText(current[$0])}.joined(separator:" / "))
-            SysMetric(label:"内存",value:sysNum(current["memoryUsedPercent"]),detail:"\(sysBytes(current["memoryUsed"])) / \(sysBytes(current["memoryTotal"]))")
-            if (sysNum(current["swapMemoryTotal"]) ?? 0)>0 {SysMetric(label:"交换空间",value:sysNum(current["swapMemoryUsedPercent"]),detail:"\(sysBytes(current["swapMemoryUsed"])) / \(sysBytes(current["swapMemoryTotal"]))")}
-            if let disks=current["diskData"] as? [SysObject],let root=(disks.first{sysText($0["path"])=="/"} ?? disks.first){SysMetric(label:"主磁盘",value:sysNum(root["usedPercent"]),detail:"\(sysBytes(root["used"])) / \(sysBytes(root["total"]))")}
-            if let perCPU=current["cpuPercent"] as? [Any],!perCPU.isEmpty{
-                DisclosureGroup("每核 CPU"){ForEach(perCPU.indices,id:\.self){i in SysMetric(label:"CPU \(i)",value:sysNum(perCPU[i]))}}
+    @State private var sampledSource: [String] = []
+    @Environment(\.dynamicTypeSize) private var type
+    private var rootDisk: SysObject? {
+        let disks = current["diskData"] as? [SysObject] ?? []
+        return disks.first { sysText($0["path"]) == "/" } ?? disks.first
+    }
+
+    private var overviewSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            identity.padding(.bottom, 30)
+            readings([.cpu, .memory, .disk])
+            MonitorTrend(history: history, window: window, metric: metric, compare: compare)
+                .padding(.top, 26).padding(.bottom, 25)
+            Divider()
+            readings([.download, .upload]).padding(.vertical, 21)
+            Divider()
+            if let seconds = sysInt(current["uptime"]), seconds >= 0 {
+                LabeledContent("运行时间") {
+                    Text("\(seconds / 86400) 天 \((seconds % 86400) / 3600) 小时")
+                        .monospacedDigit().foregroundStyle(.secondary)
+                }.padding(.top, 21).padding(.bottom, 7)
+            }
+        }
+        .listRowInsets(EdgeInsets(top: 0, leading: 24, bottom: 8, trailing: 24))
+        .listRowSeparator(.hidden).listRowBackground(Color.clear)
+    }
+
+    private var identity: some View {
+        let host = sysText(base["hostname"], "")
+        let system = sysText(base["prettyDistro"], sysText(base["os"], sysText(base["platform"], "")))
+        let layout = type.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            if fail != nil {
+                PanelStatus(title: "连接失败", active: false)
+            } else if !running {
+                Text("已暂停").foregroundStyle(.secondary)
+            } else if fetchMillis != nil {
+                Image(systemName: distinguish ? "checkmark.circle" : "circle.fill")
+                    .font(distinguish ? .caption : .system(size: 7))
+                    .foregroundStyle(Color.monitorOnline).accessibilityLabel("在线")
+            } else {
+                ProgressView().controlSize(.small)
+            }
+            if !host.isEmpty && host != api.server.name {
+                Text(host).lineLimit(2).truncationMode(.middle)
+            }
+            if !system.isEmpty {
+                if !type.isAccessibilitySize && !host.isEmpty && host != api.server.name { Text("·") }
+                Text(system).lineLimit(2)
+            }
+            if let fetchMillis, fail == nil, running {
+                if !type.isAccessibilitySize { Text("·") }
+                Text("\(fetchMillis) ms").monospacedDigit().fixedSize()
+                    .accessibilityLabel("请求耗时 \(fetchMillis) ms")
+            }
+        }.font(.subheadline).foregroundStyle(.secondary)
+    }
+
+    private func readings(_ kinds: [MonitorKind]) -> some View {
+        let layout = type.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        return layout {
+            ForEach(kinds) { kind in
+                metricButton(kind)
             }
         }
     }
-    @ViewBuilder private var chartsSection:some View {
-        Section("最近趋势") {
-            Picker("图表",selection:$networkChart){Text("资源").tag(false);Text("网速").tag(true)}.pickerStyle(.segmented)
-            if networkChart { Chart(history) { sample in
-                if let v=sample.received {LineMark(x:.value("时间",sample.time),y:.value("KiB/s",v/1024)).foregroundStyle(by:.value("方向","下载"))}
-                if let v=sample.sent {LineMark(x:.value("时间",sample.time),y:.value("KiB/s",v/1024)).foregroundStyle(by:.value("方向","上传"))}
-            }.chartXScale(domain:window).chartForegroundStyleScale(["下载":Color.accentColor,"上传":Color.secondary]).chartYAxisLabel("KiB/s").frame(height:148).accessibilityLabel("收发流量速率") }
-            else {Chart(history) { sample in
-                if let v=sample.cpu { LineMark(x:.value("时间",sample.time),y:.value("占用",v)).foregroundStyle(by:.value("资源","CPU")) }
-                if let v=sample.memory { LineMark(x:.value("时间",sample.time),y:.value("占用",v)).foregroundStyle(by:.value("资源","内存")) }
-            }.chartXScale(domain:window).chartYScale(domain:0.0...100.0).chartForegroundStyleScale(["CPU":Color.accentColor,"内存":Color.secondary]).frame(height:148).accessibilityLabel("最近的 CPU 和内存占用百分比") }
+
+    private func number(_ kind: MonitorKind) -> Double? {
+        switch kind {
+        case .cpu: sysNum(current["cpuUsedPercent"])
+        case .memory: sysNum(current["memoryUsedPercent"])
+        case .disk: sysNum(rootDisk?["usedPercent"])
+        case .download: counterRate("netBytesRecv")
+        case .upload: counterRate("netBytesSent")
         }
     }
+
+    private func metricButton(_ kind: MonitorKind) -> some View {
+        let active = metric == kind
+        let value = number(kind)
+        let (digits, unit) = MonitorNumber.parts(value, rate: kind.isRate)
+        return Button {
+            metric = kind
+        } label: {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 5) {
+                    if distinguish && active {
+                        Image(systemName: "checkmark").foregroundStyle(kind.ink)
+                    } else if kind.isRate {
+                        Image(systemName: kind == .download ? "arrow.down" : "arrow.up")
+                            .foregroundStyle(kind.ink)
+                    } else {
+                        Capsule().fill(kind.ink.opacity(active ? 1 : 0.82))
+                            .frame(width: 11, height: 3).accessibilityHidden(true)
+                    }
+                    Text(kind.label).foregroundStyle(active ? kind.ink : Color.secondary)
+                }
+                .font(.subheadline.weight(active ? .semibold : .regular))
+                MonitorNumber(value: value, rate: kind.isRate, emphasis: active ? kind.ink : nil)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(kind.label))
+        .accessibilityValue(Text(verbatim: digits + unit))
+        .accessibilityHint("查看趋势")
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .accessibilityIdentifier("metric." + kind.rawValue)
+    }
+
+    private var detailsSection: some View {
+        Section {
+            DisclosureGroup {
+                SysMetric(label:"系统负载", value:sysNum(current["loadUsagePercent"]),
+                          detail:["load1","load5","load15"].map{sysText(current[$0])}.joined(separator:" / "))
+                SysMetric(label:"内存",value:sysNum(current["memoryUsedPercent"]),detail:"\(sysBytes(current["memoryUsed"])) / \(sysBytes(current["memoryTotal"]))")
+                if (sysNum(current["swapMemoryTotal"]) ?? 0)>0 {
+                    SysMetric(label:"交换空间",value:sysNum(current["swapMemoryUsedPercent"]),detail:"\(sysBytes(current["swapMemoryUsed"])) / \(sysBytes(current["swapMemoryTotal"]))")
+                }
+                if let root = rootDisk {
+                    SysMetric(label:"主磁盘",value:sysNum(root["usedPercent"]),detail:"\(sysBytes(root["used"])) / \(sysBytes(root["total"]))")
+                }
+                if let perCPU=current["cpuPercent"] as? [Any], !perCPU.isEmpty {
+                    DisclosureGroup("每核 CPU") {
+                        ForEach(perCPU.indices,id:\.self) { i in SysMetric(label:"CPU \(i)",value:sysNum(perCPU[i])) }
+                    }
+                }
+            } label: { Text("资源详情") }
+            .accessibilityIdentifier("dashboard.resources")
+            .listRowSeparator(.hidden).listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 14, leading: 24, bottom: 14, trailing: 24))
+        }
+    }
+
     @ViewBuilder private var ioSection:some View {
-        Section("网络与磁盘 I/O") {
+        DisclosureGroup("网络与磁盘 I/O") {
             Picker("网卡",selection:$net){ ForEach(Array(Set(["all"]+nets)).sorted(),id:\.self){ Text($0 == "all" ? "全部" : $0).tag($0) } }
             LabeledContent("接收 / 发送",value:rate("netBytesRecv")+" / "+rate("netBytesSent"))
             LabeledContent("已接收 / 已发送",value:sysBytes(current["netBytesRecv"])+" / "+sysBytes(current["netBytesSent"]))
@@ -92,13 +231,19 @@ struct DashboardHome:View {
             LabeledContent("每秒 I/O 次数",value:counterRate("ioCount").map{String(format:"%.1f",$0)} ?? "—"); LabeledContent("平均 I/O 延迟",value:latency)
             NavigationLink("磁盘管理"){ DiskHome(api:api) }
         }
+        .listRowSeparator(.hidden).listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets(top: 14, leading: 24, bottom: 14, trailing: 24))
     }
     @ViewBuilder private var resourcesSection:some View {
         Section("资源") { SysFacts(obj:base,keys:[("websiteNumber","网站"),("databaseNumber","数据库"),("cronjobNumber","计划任务"),("appInstalledNumber","已安装应用"),("agentNumber","节点")]) }
     }
     @ViewBuilder private var hostSection:some View {
-        Section("主机") {
+        Section {
+            DisclosureGroup {
             SysFacts(obj:base,keys:[("ipV4Addr","IPv4"),("kernelArch","架构"),("cpuModelName","处理器"),("cpuCores","物理核"),("cpuLogicalCores","逻辑核"),("kernelVersion","内核"),("virtualizationSystem","虚拟化"),("cpuMhz","CPU MHz"),("systemProxy","系统代理")]); SysFacts(obj:current,keys:[("timeSinceUptime","启动时间"),("procs","进程数"),("load1","1 分钟负载"),("load5","5 分钟负载"),("load15","15 分钟负载"),("cpuTotal","CPU 总数"),("memoryFree","空闲内存（字节）"),("memoryAvailable","可用内存（字节）"),("memoryCache","缓存（字节）")])
+            } label: { Text("主机信息") }
+            .listRowSeparator(.hidden).listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 14, leading: 24, bottom: 14, trailing: 24))
         }
     }
     @ViewBuilder private var devicesSection:some View {
@@ -149,9 +294,11 @@ struct DashboardHome:View {
             if baseAlso { let data=try sysObj(await sysPath("GET","dashboard/base/"+tail,api)); try Task.checkCancellation(); guard num==serial else{return}; base=data; if current.isEmpty,let cached=data["currentInfo"] as? SysObject { current=cached } }
             let began=ContinuousClock.now; let fresh=try sysObj(await sysPath("GET","dashboard/current/"+tail,api)); try Task.checkCancellation(); guard num==serial else{return}
             let span=began.duration(to:.now).components;fetchMillis=Int(span.seconds*1000 + span.attoseconds/1_000_000_000_000_000);prev=current; prevStamp=stamp; let now=Date(); current=fresh; stamp=now; fail=nil
-            if let prevStamp,now.timeIntervalSince(prevStamp)>Double(max(2,interval*2)){history=[]}
+            if let prior = prevStamp, now.timeIntervalSince(prior) > Double(max(2, interval * 2)) {
+                history = []; prev = [:]; prevStamp = nil
+            }
             history.removeAll{now.timeIntervalSince($0.time)>65}
-            history.append(SysSample(time:now,cpu:sysNum(fresh["cpuUsedPercent"]),memory:sysNum(fresh["memoryUsedPercent"]),received:counterRate("netBytesRecv"),sent:counterRate("netBytesSent")))
+            history.append(SysSample(time:now,cpu:sysNum(fresh["cpuUsedPercent"]),memory:sysNum(fresh["memoryUsedPercent"]),disk:sysNum(rootDisk?["usedPercent"]),received:counterRate("netBytesRecv"),sent:counterRate("netBytesSent")))
             if history.count>75 { history.removeFirst(history.count-75) }
         } catch { if !Task.isCancelled && num==serial {fail=error.localizedDescription} }
     }

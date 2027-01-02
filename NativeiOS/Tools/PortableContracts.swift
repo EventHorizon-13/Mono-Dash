@@ -38,6 +38,18 @@ import FoundationNetworking
         try verify(snapshot.counts[.websites] == 0 && snapshot.counts[.apps] == 8,"quick links use source counts")
         try verify(snapshot.counts[.databases] == nil && snapshot.counts[.tasks] == nil,"missing is not zero")
         try verify(ProfileSnapshot.parse(["currentInfo":["diskData":[["path":"/mnt","usedPercent":"7"]]]]).disk == 7,"single drive fallback")
+        let host = URL(string: "https://fixture.invalid")!
+        let start = Date(timeIntervalSince1970: 1000)
+        var trace = ProfileTrace()
+        for n in 0..<45 {
+            trace.append(Double(n), for: host, at: start.addingTimeInterval(Double(n)), interval: 1)
+        }
+        try verify(trace.points(for: host).count == 32 && trace.points(for: host).first?.percent == 13, "bounded CPU history")
+        try verify(trace.points(for: host.appendingPathComponent("other")).isEmpty, "profiles never share history")
+        trace.append(0, for: host, at: start.addingTimeInterval(80), interval: 1)
+        try verify(trace.points(for: host).count == 1 && trace.points(for: host).last?.percent == 0, "gap splits the trace, zero remains valid")
+        trace.append(nil, for: host, at: start.addingTimeInterval(81), interval: 1)
+        try verify(trace.points(for: host).isEmpty, "missing data breaks the trace")
         print("PASS: \(count) file/terminal/monitor/profile contracts (production Swift, no real host).")
     }
 }

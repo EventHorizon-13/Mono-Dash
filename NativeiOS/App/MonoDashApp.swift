@@ -17,10 +17,9 @@ private struct MonoDesk: Identifiable {
     let server:PanelServer; let api:PanelAPI; let shortcut:ProfileShortcut?
     var id:UUID { server.id }
 }
-private enum HomeTab:Hashable {case servers,settings}
 struct MonoHome: View {
     @ObservedObject var store:ServerStore
-    @State private var homeTab:HomeTab = .servers
+    @State private var traces: [UUID: ProfileTrace] = [:]
     @State private var selected:MonoDesk?
     @State private var message:String?
     var body: some View {
@@ -29,13 +28,8 @@ struct MonoHome: View {
                 PanelWorkspace(api:current.api, shortcut:current.shortcut, exit:{ selected = nil })
                     .id(current.id)
             } else {
-                TabView(selection:$homeTab) {
-                    Tab("服务器",systemImage:"server.rack",value:.servers) {
-                        NavigationStack { ProfileLibrary(store:store,active:homeTab == .servers,open:open) }
-                    }
-                    Tab("设置",systemImage:"gearshape",value:.settings) {
-                        NavigationStack { PreferencesView(store:store) }
-                    }
+                NavigationStack {
+                    ProfileLibrary(store: store, traces: $traces, open: open)
                 }
             }
         }
@@ -55,52 +49,97 @@ struct MonoHome: View {
         catch { message = error.localizedDescription }
     }
 }
-private struct ProfileCard:View {
-    let server:PanelServer
-    let snapshot:ProfileSnapshot?
-    @AppStorage("mono.cardStyle") var style = "simple"
-    var body:some View {
-        VStack(alignment:.leading,spacing:11) {
-            HStack(spacing:10) {
-                Image(systemName:style == "terminal" ? "terminal":"server.rack")
-                    .font(.title3).foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                VStack(alignment:.leading,spacing:3){
-                    Text(server.name).font(.headline)
-                    Text(server.baseURL.host() ?? server.baseURL.absoluteString).font(.caption).foregroundStyle(.secondary)
+private struct ProfileCard: View {
+    let server: PanelServer
+    let snapshot: ProfileSnapshot?
+    let history: [ProfilePoint]
+    @AppStorage("mono.cardStyle") private var style = "simple"
+    @Environment(\.dynamicTypeSize) private var type
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var distinguish
+    private var terminal: Bool { style == "terminal" }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(server.name).font(.title2.weight(.semibold))
+                        .lineLimit(type.isAccessibilitySize ? nil : 2)
+                    HStack(spacing: 8) {
+                        if let snapshot, snapshot.error == nil {
+                            Image(systemName: distinguish ? "checkmark.circle" : "circle.fill")
+                                .font(distinguish ? .caption : .system(size: 7))
+                                .foregroundStyle(Color.monitorOnline)
+                        }
+                        Text(server.baseURL.host() ?? server.baseURL.absoluteString)
+                            .lineLimit(1).truncationMode(.middle)
+                        if let latency = snapshot?.latency, snapshot?.error == nil {
+                            Text("·")
+                            Text("\(latency) ms").monospacedDigit().fixedSize()
+                        }
+                    }.font(.subheadline).foregroundStyle(.secondary)
                 }
-                Spacer(minLength:5)
-                if let ms=snapshot?.latency, snapshot?.error==nil { Text("\(ms) ms").monospacedDigit().font(.caption2).foregroundStyle(.secondary) }
-                if let s = snapshot { Image(systemName:s.error != nil ? "exclamationmark.circle":"checkmark.circle").foregroundStyle(s.error != nil ? Color.orange : .secondary).accessibilityLabel(s.error != nil ? "连接失败":"在线") }
-                Image(systemName:"chevron.right").font(.caption2.bold()).foregroundStyle(.tertiary).accessibilityHidden(true)
+                Spacer(minLength: 0)
+                if !type.isAccessibilitySize, snapshot?.error == nil {
+                    ProfileSparkline(points: history)
+                }
             }
-            if let s = snapshot {
-                if let error = s.error {
-                    Text(error).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+            if let snapshot {
+                if let error = snapshot.error {
+                    Label(error, systemImage: "exclamationmark.triangle")
+                        .font(.footnote).foregroundStyle(.secondary).lineLimit(3)
+                        .padding(.trailing, 42)
                 } else {
-                    ViewThatFits(in:.horizontal) {
-                        HStack(spacing:24){ metric("CPU",s.cpu); metric("内存",s.ram); metric("磁盘",s.disk) }
-                        VStack(alignment:.leading,spacing:6){ metric("CPU",s.cpu); metric("内存",s.ram); metric("磁盘",s.disk) }
+                    if terminal {
+                        VStack(alignment: .leading, spacing: 5) {
+                            if let processes = snapshot.processes {
+                                LabeledContent("进程", value: String(processes))
+                            }
+                            let fields = [snapshot.host, snapshot.distro, snapshot.ip, snapshot.uptime]
+                            Text(fields.filter { !$0.isEmpty }.joined(separator: " · "))
+                        }.font(.system(.footnote, design: .monospaced)).foregroundStyle(.secondary)
                     }
-                    if style == "terminal" {
-                        if let processes=s.processes { LabeledContent("进程", value:String(processes)).font(.caption.monospacedDigit()) }
-                        Text([s.host, s.distro, s.ip, s.uptime].filter{!$0.isEmpty}.joined(separator:" · ")).font(.system(.caption,design:.monospaced)).foregroundStyle(.secondary)
-                    }
+                    ProfileReadings(snapshot: snapshot, terminal: terminal).padding(.trailing, 36)
                 }
+            } else {
+                ProgressView().controlSize(.small)
             }
-        }.padding(.vertical,5).contentShape(Rectangle())
-    }
-    private func metric(_ label:LocalizedStringKey,_ value:Double?) -> some View {
-        HStack(spacing:6){
-            Text(label).foregroundStyle(.secondary)
-            Text(value.map { ($0/100).formatted(.percent.precision(.fractionLength(0))) } ?? "—").monospacedDigit()
-        }.font(.system(.caption,design:style == "terminal" ? .monospaced:.default))
+        }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
     }
 }
+
+private struct EmptyLibrary: View {
+    let add: () -> Void
+    var body: some View {
+        ContentUnavailableView {
+            VStack(spacing: 24) {
+                Image(systemName: "waveform.path.ecg")
+                    .font(.system(size: 42, weight: .medium)).foregroundStyle(Color.monitorSpark)
+                    .accessibilityHidden(true)
+                Text("添加第一台服务器").font(.title2.bold())
+            }
+        } description: {
+            Text("连接自己的 1Panel，查看主机状态并管理服务。")
+        } actions: {
+            Button(action: add) {
+                Label("连接面板", systemImage: "plus").font(.headline).padding(.horizontal, 16)
+            }
+            .buttonStyle(.glassProminent).controlSize(.large)
+            .accessibilityIdentifier("empty.add")
+        }
+    }
+}
+
 private struct ProfileFormID:Identifiable { let entry:PanelServer?; let id=UUID() }
 
 private struct ProfileLibrary:View {
-    @ObservedObject var store:ServerStore; let active:Bool; let open:(PanelServer,ProfileShortcut?)->Void
+    @ObservedObject var store: ServerStore
+    @Binding var traces: [UUID: ProfileTrace]
+    let open: (PanelServer, ProfileShortcut?) -> Void
+    @State private var showingSettings = false
+    @State private var searching = false
+    @State private var editMode: EditMode = .inactive
+    @FocusState private var focusSearch: Bool
+    private var active: Bool { !showingSettings }
     @State private var editor:ProfileFormID?; @State private var removing:PanelServer?
     @State private var error:String?; @State private var search=""
     @State private var snapshots:[UUID:ProfileSnapshot] = [:]
@@ -112,49 +151,73 @@ private struct ProfileLibrary:View {
     var token:String { "\(active)|\(phase == .active)|\(polling)|\(interval)|" + store.servers.map{"\($0.id)\($0.baseURL)"}.joined(separator:";") }
     var body:some View {
         List {
+            if searching {
+                HStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("搜索名称或地址", text: $search)
+                        .autocorrectionDisabled().textInputAutocapitalization(.never)
+                        .focused($focusSearch).submitLabel(.search)
+                        .onAppear { focusSearch = true }
+                    if !search.isEmpty {
+                        Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }
+                            .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("清除")
+                    }
+                }
+                .padding(.horizontal, 14).frame(minHeight: 44)
+                .background(.quaternary, in: Capsule()).listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+            }
             if let failure = store.loadError { Section{Label(failure,systemImage:"exclamationmark.triangle") } }
             if !store.servers.isEmpty {
                 Section {
                     ForEach(shown){ entry in
-                        VStack(alignment:.leading, spacing:4) {
-                        Button{open(entry,nil)} label:{ProfileCard(server:entry,snapshot:snapshots[entry.id])}
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(Text(verbatim:entry.name))
-                            .accessibilityValue(Text(verbatim:snapshots[entry.id]?.error ?? entry.baseURL.absoluteString))
-                            .accessibilityIdentifier("server.\(entry.id)")
-                            .contextMenu {
-                                Button("编辑",systemImage:"pencil"){editor=ProfileFormID(entry:entry)}
-                                Button("备忘录",systemImage:"note.text"){memoEntry=entry}
-                                Button("删除",systemImage:"trash",role:.destructive){removing=entry}
-                            }
-                        if let snapshot = snapshots[entry.id], snapshot.error == nil {
-                            ProfileShortcuts(snapshot:snapshot) { open(entry,$0) }
-                        }
-                        }
+                        profileRow(entry)
+                            .listRowBackground(Color.clear)
+                            .listRowInsets(EdgeInsets(top: 26, leading: 24, bottom: 26, trailing: 24))
+                            .listRowSeparator(.hidden, edges: .top)
+                            .listRowSeparator(shown.last?.id == entry.id ? .hidden : .visible, edges: .bottom)
                             .swipeActions(edge:.trailing,allowsFullSwipe:false){
                                 Button("删除",systemImage:"trash",role:.destructive){removing=entry}
-                                Button("编辑",systemImage:"pencil"){editor=ProfileFormID(entry:entry)}.tint(.blue)
+                                Button("编辑",systemImage:"pencil"){editor=ProfileFormID(entry:entry)}.tint(Color.monitorBlue)
                             }
                     }.onMove{from,to in
                         guard search.isEmpty else{return}; do{try store.reorder(from:from,to:to)}catch{self.error=error.localizedDescription}
                     }.moveDisabled(!search.isEmpty)
-                } header:{Text("我的面板")}
+                }
             }
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(Color.monitorPaper)
+        .environment(\.editMode, $editMode)
         .overlay {
-            if store.servers.isEmpty && store.loadError == nil {
-                ContentUnavailableView {
-                    Label("添加第一台服务器",systemImage:"server.rack")
-                } description: { Text("连接自己的 1Panel，查看主机状态并管理服务。") } actions:{
-                    Button("连接面板",action:add).buttonStyle(.glassProminent)
-                        .accessibilityIdentifier("empty.add")
-                }
-            } else if shown.isEmpty && !search.isEmpty { ContentUnavailableView.search(text:search) }
+            if !searching && store.servers.isEmpty && store.loadError == nil {
+                EmptyLibrary(add: add)
+            } else if shown.isEmpty && !search.isEmpty { ContentUnavailableView.search(text:search).allowsHitTesting(false) }
         }
-        .navigationTitle("服务器").searchable(text:$search,prompt:"搜索名称或地址")
+        .navigationTitle("服务器")
+        .navigationBarTitleDisplayMode(.large)
+        .navigationDestination(isPresented: $showingSettings) { PreferencesView(store: store) }
         .toolbar {
-            ToolbarItem(placement:.topBarLeading){if store.servers.count>1 {EditButton()}}
-            ToolbarItem(placement:.primaryAction){Button("添加服务器",systemImage:"plus",action:add).accessibilityIdentifier("servers.add")}
+            ToolbarItem(placement: .topBarLeading) {
+                if editMode.isEditing {
+                    Button("完成") { withAnimation { editMode = .inactive } }
+                } else {
+                    Button("设置", systemImage: "gearshape") { showingSettings = true }
+                        .accessibilityIdentifier("servers.settings")
+                }
+            }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if !editMode.isEditing && !store.servers.isEmpty {
+                    Button {
+                        searching.toggle()
+                        if !searching { search = "" }
+                    } label: {
+                        Image(systemName: searching ? "xmark" : "magnifyingglass")
+                    }.accessibilityLabel(searching ? Text("关闭") : Text("搜索"))
+                }
+                Button("添加服务器", systemImage: "plus", action: add).accessibilityIdentifier("servers.add")
+            }
         }
         .refreshable { await refresh() }
         .task(id:token) {
@@ -171,12 +234,65 @@ private struct ProfileLibrary:View {
         } message:{e in Text("仅移除本机的连接和密钥，不会删除 \(e.name) 上的数据。")}
         .alert("服务器",isPresented:Binding(get:{error != nil},set:{if !$0 {error=nil}})){Button("好",role:.cancel){}} message:{Text(error ?? "")}
     }
+    private func profileRow(_ entry: PanelServer) -> some View {
+        Button { open(entry, nil) } label: {
+            ProfileCard(server: entry, snapshot: snapshots[entry.id],
+                        history: traces[entry.id]?.points(for: entry.baseURL) ?? [])
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: entry.name))
+        .accessibilityValue(Text(verbatim: accessibilitySummary(entry)))
+        .accessibilityIdentifier("server.\(entry.id)")
+        .contextMenu { actions(entry) }
+        .overlay(alignment: .bottomTrailing) {
+            if !editMode.isEditing {
+                Menu { actions(entry) } label: {
+                    Image(systemName: "ellipsis").font(.body).foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("更多")
+                .accessibilityIdentifier("serverMenu.\(entry.id)")
+                .offset(x: 10, y: 9)
+            }
+        }
+    }
+
+    @ViewBuilder private func actions(_ entry: PanelServer) -> some View {
+        if let snapshot = snapshots[entry.id], snapshot.error == nil {
+            Section {
+                ProfileShortcuts(snapshot: snapshot) { open(entry, $0) }
+            }
+        }
+        Button("编辑", systemImage: "pencil") { editor = ProfileFormID(entry: entry) }
+        Button("备忘录", systemImage: "note.text") { memoEntry = entry }
+        if store.servers.count > 1 && !searching {
+            Button("调整顺序", systemImage: "arrow.up.arrow.down") { withAnimation { editMode = .active } }
+        }
+        Button("删除", systemImage: "trash", role: .destructive) { removing = entry }
+    }
+
+    private func accessibilitySummary(_ entry: PanelServer) -> String {
+        guard let snapshot = snapshots[entry.id] else { return String(localized: "连接中") }
+        if let error = snapshot.error { return error }
+        var summary = [entry.baseURL.absoluteString, String(localized: "在线")]
+        if let latency = snapshot.latency { summary.append("\(latency) ms") }
+        for (name, value) in [("CPU", snapshot.cpu), (String(localized: "内存"), snapshot.ram),
+                              (String(localized: "磁盘"), snapshot.disk)] {
+            if let value { summary.append(name + " " + (value / 100).formatted(.percent.precision(.fractionLength(0)))) }
+        }
+        return summary.joined(separator: ", ")
+    }
+
     private func add(){
         if NativePurchase.shared.mayAdd(currentCount:store.servers.count) {editor=ProfileFormID(entry:nil)}
         else {error=String(localized:"免费版支持一台服务器。请前往设置查看或恢复多服务器授权。")}
     }
     private func refresh() async {
-        let entries=store.servers
+        let entries = store.servers
+        let ids = Set(entries.map(\.id))
+        traces = traces.filter { ids.contains($0.key) }
+        snapshots = snapshots.filter { ids.contains($0.key) }
         await withTaskGroup(of:(UUID,ProfileSnapshot).self){ group in
             for s in entries {
                 guard !Task.isCancelled else{break}
@@ -194,9 +310,16 @@ private struct ProfileLibrary:View {
                             return (s.id, snap)
                         }catch{return (s.id,ProfileSnapshot(error:error.localizedDescription))}
                     }
-                }catch{snapshots[s.id]=ProfileSnapshot(error:error.localizedDescription)}
+                } catch {
+                    snapshots[s.id] = ProfileSnapshot(error: error.localizedDescription)
+                    traces[s.id] = nil
+                }
             }
-            for await (id,val) in group where !Task.isCancelled { snapshots[id]=val }
+            for await (id, val) in group where !Task.isCancelled {
+                guard let entry = entries.first(where: { $0.id == id }), store.servers.contains(entry) else { continue }
+                snapshots[id] = val
+                traces[id, default: ProfileTrace()].append(val.cpu, for: entry.baseURL, at: Date(), interval: interval)
+            }
         }
     }
 }
@@ -209,14 +332,26 @@ private struct ProfileEditor:View {
     var canReuseKey:Bool { guard let entry, let current=try? PanelAPI.endpoint(endpoint) else{return false};return current == entry.baseURL }
     var body:some View {
         Form {
-            Section("连接信息"){
-                TextField("名称",text:$name).accessibilityIdentifier("edit.name")
-                TextField("https://主机名:端口",text:$endpoint).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("edit.url")
-                SecureField(canReuseKey ? "API Key（留空保留原密钥）" : "API Key",text:$key).textContentType(.password).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("edit.key")
+            Section {
+                HStack(spacing: 12) {
+                    PanelSymbol(name: "server.rack", size: 42)
+                    TextField("名称",text:$name).font(.headline).accessibilityIdentifier("edit.name")
+                }.padding(.vertical, 5)
             }
             Section {
-                Label("在 1Panel 的面板设置中启用 API，并允许此设备的 IP 访问。",systemImage:"info.circle").font(.footnote).foregroundStyle(.secondary)
-                if endpoint.lowercased().hasPrefix("http://"){Label("HTTP 不加密。只在可信局域网内使用。",systemImage:"exclamationmark.triangle").foregroundStyle(.orange).font(.footnote)}
+                HStack(spacing: 12) {
+                    Image(systemName: "link").foregroundStyle(.secondary).frame(width: 24).accessibilityHidden(true)
+                    TextField("https://主机名:端口",text:$endpoint).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("edit.url")
+                }
+                HStack(spacing: 12) {
+                    Image(systemName: "key").foregroundStyle(.secondary).frame(width: 24).accessibilityHidden(true)
+                    SecureField(canReuseKey ? "API Key（留空保留原密钥）" : "API Key",text:$key).textContentType(.password).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("edit.key")
+                }
+            } header: { Text("连接信息") } footer: {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("在 1Panel 的面板设置中启用 API，并允许此设备的 IP 访问。",systemImage:"info.circle").font(.footnote).foregroundStyle(.secondary)
+                    if endpoint.lowercased().hasPrefix("http://"){Label("HTTP 不加密。只在可信局域网内使用。",systemImage:"exclamationmark.triangle").foregroundStyle(.orange).font(.footnote)}
+                }
             }
             if endpoint.lowercased().hasPrefix("https://") {
                 Section {

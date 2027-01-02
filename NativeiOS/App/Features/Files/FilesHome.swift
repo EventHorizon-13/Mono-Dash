@@ -183,10 +183,23 @@ struct FilesHome: View {
     }
     private var pathSection:some View {
         Section {
-            Button {state.show(.path)}label:{Label(state.spec.path,systemImage:"folder").font(.subheadline.monospaced()).lineLimit(2)}
-            if state.spec.path != "/" {
-                Button {try? state.openPath(FilePaths.parent(state.spec.path))} label:{Label("上一级",systemImage:"arrow.up")}
-            }
+            HStack(spacing: 12) {
+                if state.spec.path != "/" {
+                    Button { try? state.openPath(FilePaths.parent(state.spec.path)) } label: {
+                        Image(systemName: "arrow.up").frame(width: 44, height: 44)
+                            .background(Color.monitorBlue.opacity(0.08), in: Circle())
+                    }.accessibilityLabel("上一级")
+                }
+                Button { state.show(.path) } label: {
+                    HStack(spacing: 9) {
+                        Image(systemName: "folder.fill").foregroundStyle(Color.monitorSpark)
+                        Text(state.spec.path).font(.system(.subheadline, design: .monospaced))
+                            .lineLimit(2).truncationMode(.middle).foregroundStyle(.primary)
+                        Spacer(minLength: 2)
+                        Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(.secondary)
+                    }.frame(minHeight: 44).contentShape(Rectangle())
+                }
+            }.buttonStyle(.borderless)
         }
     }
     @ViewBuilder private var transferSection:some View {
@@ -210,12 +223,20 @@ struct FilesHome: View {
             if state.rows.count < state.total {Button("载入更多（\(state.rows.count)/\(state.total)）"){Task{await state.load(next:true)}}.disabled(state.loading)}
         }
     }
+    private func icon(_ file: PanelFile, grid: Bool) -> some View {
+        let tint: Color = file.directory ? .monitorSpark : (file.isImage ? .monitorViolet : .secondary)
+        return Image(systemName: file.directory ? "folder.fill" : file.symbol)
+            .font(.system(size: grid ? 43 : 27, weight: .medium))
+            .foregroundStyle(tint)
+            .frame(width: grid ? 60 : 36, height: grid ? 52 : 42)
+            .accessibilityHidden(true)
+    }
     private func gridTile(_ f:PanelFile)->some View {
         Button {state.open(f)}label:{
             VStack(spacing:6){
-                Image(systemName:f.symbol).font(.system(size:34)).foregroundStyle(f.directory ? Color.accentColor : Color.secondary)
+                icon(f, grid: true)
                 Text(f.name).font(.caption).foregroundStyle(.primary).lineLimit(2).multilineTextAlignment(.center)
-                if f.favorite>0{Image(systemName:"star.fill").font(.caption2).foregroundStyle(.secondary)}
+                if f.favorite>0{Image(systemName:"star.fill").font(.caption2).foregroundStyle(.orange)}
             }.frame(maxWidth:.infinity).frame(minHeight:80).contentShape(Rectangle())
                 .overlay(alignment:.topTrailing){if state.editMode {selectionIcon(f)}}
         }.buttonStyle(.plain).accessibilityIdentifier("files.row."+f.path).contextMenu{fileMenu(f)}
@@ -228,10 +249,14 @@ struct FilesHome: View {
         return Button {state.open(f)}label:{
             HStack(spacing:12){
                 if state.editMode{selectionIcon(f)}
-                Image(systemName:f.symbol).foregroundStyle(f.directory ? Color.accentColor : Color.secondary).frame(width:24)
-                VStack(alignment:.leading,spacing:3){Text(f.name).foregroundStyle(.primary).lineLimit(2);Text(summary).font(.caption).foregroundStyle(.secondary)}
+                icon(f, grid: false)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(f.name).font(.body.weight(.medium)).foregroundStyle(.primary)
+                        .lineLimit(2).truncationMode(.middle)
+                    if !summary.isEmpty { Text(summary).font(.footnote).foregroundStyle(.secondary) }
+                }
                 Spacer()
-                if f.favorite>0{Image(systemName:"star.fill").font(.caption).foregroundStyle(.secondary)}
+                if f.favorite>0{Image(systemName:"star.fill").font(.caption).foregroundStyle(.orange)}
                 if f.directory{Image(systemName:"chevron.right").font(.caption).foregroundStyle(.tertiary)}
             }
         }.accessibilityIdentifier("files.row."+f.path).contextMenu{fileMenu(f)}

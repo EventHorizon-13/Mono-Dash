@@ -19,7 +19,30 @@ import XCTest
         row.tap()
         XCTAssertTrue(app.buttons["workspace.exit"].waitForExistence(timeout:7))
         XCTAssertTrue(app.staticTexts["Mono CI Host"].firstMatch.waitForExistence(timeout:12),"Dashboard must show the signed server response")
+        let readings = app.descendants(matching: .any)
+        let cpu = readings["metric.cpu"].firstMatch
+        let memory = readings["metric.memory"].firstMatch
+        let disk = readings["metric.disk"].firstMatch
+        XCTAssertTrue(cpu.waitForExistence(timeout: 8))
+        XCTAssertTrue(memory.exists && disk.exists)
+        XCTAssertTrue((cpu.value as? String)?.contains("12.5") == true)
+        XCTAssertTrue((memory.value as? String)?.contains("25") == true)
+        // This fixture has no diskData. Do not present missing storage as 0% usage.
+        XCTAssertEqual(disk.value as? String, "—")
         screenshot(app,"native-dashboard")
+        memory.tap()
+        XCTAssertTrue(memory.isSelected, "Tapping the number should change the plotted series")
+        XCTAssertFalse(cpu.isSelected)
+        screenshot(app,"native-dashboard-memory")
+        cpu.tap()
+        XCTAssertTrue(cpu.isSelected)
+        let pause = app.buttons["dashboard.pause"].firstMatch
+        XCTAssertTrue(pause.waitForExistence(timeout: 5))
+        pause.tap()
+        XCTAssertTrue(app.staticTexts["已暂停"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(cpu.exists)
+        screenshot(app, "native-dashboard-paused")
+        pause.tap()
         let more=app.tabBars.buttons["更多"];XCTAssertTrue(more.exists);more.tap()
         XCTAssertTrue(app.buttons["route.apps"].waitForExistence(timeout:6) || app.descendants(matching:.any)["route.apps"].firstMatch.exists)
         screenshot(app,"native-more-light")

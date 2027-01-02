@@ -38,37 +38,70 @@ struct PanelWorkspace:View {
     }
     var body:some View{
         TabView(selection:$tab){
-            Tab("概览",systemImage:"gauge.with.dots.needle.50percent",value:.overview){navigation{DashboardHome(api:api,isActive:tab == .overview)}}
+            Tab("概览",systemImage:"waveform.path.ecg",value:.overview){navigation{DashboardHome(api:api,isActive:tab == .overview)}}
             Tab("网站",systemImage:"globe",value:.sites){navigation{WebsiteHome(api:api)}}
             Tab("文件",systemImage:"folder",value:.files){navigation{FilesHome(api:api)}}
             Tab("容器",systemImage:"shippingbox",value:.containers){navigation{ContainersHome(api:api)}}
             Tab("更多",systemImage:"ellipsis",value:.more){
-                NavigationStack(path:$morePath) { more.toolbar { exitToolbar } }
+                NavigationStack(path:$morePath) { more.toolbar { exitToolbar } }.tint(Color.monitorBlue)
             }
-        }.tabBarMinimizeBehavior(.onScrollDown)
+        }.tabBarMinimizeBehavior(.onScrollDown).tint(Color.primary)
     }
     func navigation<Content:View>(@ViewBuilder _ content:()->Content)->some View {
         NavigationStack{
             content().toolbar { exitToolbar }
-        }
+        }.tint(Color.monitorBlue)
     }
     @ToolbarContentBuilder private var exitToolbar:some ToolbarContent {
         ToolbarItem(placement:.topBarLeading) {
-            Button("切换服务器",systemImage:"server.rack",action:exit).accessibilityIdentifier("workspace.exit")
+            Button("切换服务器",systemImage:"chevron.left",action:exit).accessibilityIdentifier("workspace.exit")
         }
     }
-    var more:some View {
-        List {
-            Section("服务"){ entries([.apps,.certificates,.runtimes,.databases]) }
-            Section("主机"){entries([.terminal,.process,.supervisor,.firewall,.ssh,.disks,.toolbox])}
-            Section("运维"){entries([.cron,.backup,.snapshots,.logs,.panel])}
+    @Environment(\.dynamicTypeSize) private var type
+    private var more: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                destinations("常用", [.terminal, .process, .disks, .logs])
+                destinations("服务", [.apps, .certificates, .runtimes, .databases])
+                destinations("主机", [.supervisor, .firewall, .ssh, .toolbox])
+                destinations("运维", [.cron, .backup, .snapshots, .panel])
+            }
+            .frame(maxWidth: 720)
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .frame(maxWidth: .infinity)
         }
+        .background(Color.monitorPaper)
         .navigationTitle("更多")
-        .navigationDestination(for:PanelRoute.self){$0.screen(api)}
+        .navigationDestination(for: PanelRoute.self) { $0.screen(api) }
     }
-    private func entries(_ routes:[PanelRoute])->some View {
-        ForEach(routes){route in
-            NavigationLink(value:route){Label(route.label,systemImage:route.symbol)}.accessibilityIdentifier("route.\(route.rawValue)")
+
+    private func destinations(_ title: LocalizedStringKey, _ routes: [PanelRoute]) -> some View {
+        let count = type.isAccessibilitySize ? 1 : (type > .large ? 2 : 4)
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: count)
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(.subheadline).foregroundStyle(.secondary).padding(.leading, 4).accessibilityAddTraits(.isHeader)
+            LazyVGrid(columns: columns, spacing: 16) {
+                ForEach(routes) { route in
+                    NavigationLink(value: route) {
+                        if type.isAccessibilitySize {
+                            PanelDestination(title: route.label, symbol: route.symbol)
+                                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                        } else {
+                            VStack(spacing: 8) {
+                                PanelSymbol(name: route.symbol, size: 42)
+                                Text(route.label).font(.footnote.weight(.medium)).foregroundStyle(.primary)
+                                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 72)
+                            .contentShape(Rectangle())
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("route.\(route.rawValue)")
+                }
+            }
+            .padding(.bottom, 16)
+            .overlay(alignment: .bottom) { Divider() }
         }
     }
 }

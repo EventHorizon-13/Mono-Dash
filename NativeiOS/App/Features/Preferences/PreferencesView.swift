@@ -19,9 +19,9 @@ struct PreferencesView:View {
     var body:some View {
         List {
             Section {
-                NavigationLink { MonoPremiumView() } label: { HStack { Label("Mono Dash Unlimited",systemImage:"sparkles"); Spacer(); Text(purchase.isUnlimited ? "已解锁":"免费版").font(.subheadline).foregroundStyle(.secondary) } }
-                NavigationLink { MonoLockSettings() } label: { Label("应用锁",systemImage:"lock.shield") }
-                NavigationLink { MonoSyncView(store:store) } label: { Label("同步与迁移",systemImage:"arrow.triangle.2.circlepath") }
+                NavigationLink { MonoPremiumView() } label: { HStack { PanelDestination(title:"Mono Dash Unlimited",symbol:"sparkles"); Spacer(); Text(purchase.isUnlimited ? "已解锁":"免费版").font(.subheadline).foregroundStyle(.secondary) } }
+                NavigationLink { MonoLockSettings() } label: { PanelDestination(title:"应用锁",symbol:"lock.shield") }
+                NavigationLink { MonoSyncView(store:store) } label: { PanelDestination(title:"同步与迁移",symbol:"arrow.triangle.2.circlepath") }
             }
             Section("外观") {
                 Picker("显示模式",selection:$appearance) {
@@ -40,7 +40,7 @@ struct PreferencesView:View {
                 Toggle("自动刷新服务器",isOn:$refresh)
                 if refresh { Stepper("每 \(interval) 秒刷新",value:$interval,in:1...300) }
                 Stepper("请求超时：\(timeout) 秒",value:$timeout,in:5...300)
-                NavigationLink { HeadersEditor() } label: { Label("自定义请求头",systemImage:"network") }
+                NavigationLink { HeadersEditor() } label: { PanelDestination(title:"自定义请求头",symbol:"network") }
                 Toggle("实时活动",isOn:$live).onChange(of:live){ _,v in if !v { Task {await NativeActivity.clear()} }}
             }
             Section {
@@ -49,9 +49,9 @@ struct PreferencesView:View {
                 if !NativeWidgetBridge.available { Text("此安装未获得 Apple App Group，小组件无法读取服务器资料。").font(.footnote).foregroundStyle(.secondary) }
             } header:{Text("小组件")} footer:{Text("仅在你允许时，小组件才会通过分隔的共享钥匙串读取自定义请求头。这些请求头可能包含身份凭据。")}
             Section("支持") {
-                NavigationLink { CacheTools() } label: { Label("缓存管理",systemImage:"internaldrive") }
-                NavigationLink { MonoAbout() } label: { Label("关于与许可证",systemImage:"info.circle") }
-                Link(destination:URL(string:"https://github.com/EventHorizon-13/Mono-Dash/issues")!){ Label("反馈问题",systemImage:"bubble.left.and.bubble.right") }
+                NavigationLink { CacheTools() } label: { PanelDestination(title:"缓存管理",symbol:"internaldrive") }
+                NavigationLink { MonoAbout() } label: { PanelDestination(title:"关于与许可证",symbol:"info.circle") }
+                Link(destination:URL(string:"https://github.com/EventHorizon-13/Mono-Dash/issues")!){ PanelDestination(title:"反馈问题",symbol:"bubble.left.and.bubble.right") }
             }
         }.navigationTitle("设置")
     }

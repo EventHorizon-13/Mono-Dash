@@ -62,14 +62,12 @@ final class PreferencesAppearanceTests: XCTestCase {
     }
 
     private func openSettings(_ app: XCUIApplication) throws {
-        let zh = app.tabBars.buttons["设置"]
-        let en = app.tabBars.buttons["Settings"]
-        let tab = zh.waitForExistence(timeout: 7) ? zh : en
-        guard tab.exists, tab.isHittable else {
-            XCTFail("Native Settings tab unavailable: \(app.debugDescription)")
+        let settings = app.buttons["servers.settings"].firstMatch
+        guard settings.waitForExistence(timeout: 7), settings.isHittable else {
+            XCTFail("Settings toolbar button unavailable: \(app.debugDescription)")
             throw UIError.missingControl
         }
-        tab.tap()
+        settings.tap()
         _ = try appearanceRow(app)
     }
 

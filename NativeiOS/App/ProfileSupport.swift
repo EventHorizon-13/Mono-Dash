@@ -13,28 +13,20 @@ extension ProfileShortcut {
 struct ProfileShortcuts: View {
     let snapshot: ProfileSnapshot
     let open: (ProfileShortcut) -> Void
-    @Environment(\.dynamicTypeSize) private var dynamicType
     var body: some View {
-        let columns = Array(repeating: GridItem(.flexible(), spacing:4), count:dynamicType.isAccessibilitySize ? 2 : 4)
-        LazyVGrid(columns:columns, alignment:.leading, spacing:4) {
-            ForEach(ProfileShortcut.allCases) { item in
-                Button { open(item) } label: {
-                    VStack(spacing:2) {
-                        HStack(spacing:4) {
-                            Image(systemName:item.symbol)
-                            Text(snapshot.counts[item].map(String.init) ?? "—").monospacedDigit()
-                        }
-                        Text(item.title).font(.caption2)
-                    }
-                    .font(.subheadline).frame(maxWidth:.infinity, minHeight:44)
-                    .contentShape(Rectangle())
+        ForEach(ProfileShortcut.allCases) { item in
+            let count = snapshot.counts[item].map(String.init) ?? "—"
+            Button { open(item) } label: {
+                Label {
+                    Text(item.title)
+                    Text(count)
+                } icon: {
+                    Image(systemName: item.symbol)
                 }
-                .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
-                .accessibilityLabel(item.title)
-                .accessibilityValue(snapshot.counts[item].map(String.init) ?? "—")
-                .accessibilityIdentifier("shortcut.\(item.rawValue)")
             }
+            .accessibilityLabel(item.title)
+            .accessibilityValue(count)
+            .accessibilityIdentifier("shortcut.\(item.rawValue)")
         }
     }
 }
