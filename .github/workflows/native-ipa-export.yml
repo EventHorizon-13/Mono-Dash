@@ -11,13 +11,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 7
     steps:
-      - name: Restore the arm64 device package built in run 23
+      - name: Restore the arm64 device package built in run 24
         uses: actions/cache/restore@v4
         with:
           path: |
             NativeiOS/out/MonoDash-iOS26-unsigned.ipa
             NativeiOS/out/SHA256.txt
-          key: native-ipa-stage-53230800617-f9721de9d86803a837163ab25bf1e777caf751d2
+          key: native-ipa-stage-53287835438-22af5ad2f610ad7b16c4441fbb3b2a60e15d6b36
           fail-on-cache-miss: true
       - name: Check exact bytes, package layout, binary architecture and minimum OS
         working-directory: NativeiOS/out
