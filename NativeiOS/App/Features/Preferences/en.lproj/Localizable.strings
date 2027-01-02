@@ -17,7 +17,6 @@
 "IPv6 地址" = "IPv6 Address";
 "MAC 地址" = "MAC Address";
 "Mono Dash" = "Mono Dash";
-"Mono Dash Unlimited" = "Mono Dash Unlimited";
 "Mono Dash 原项目" = "Upstream Mono Dash";
 "Mono Dash 已锁定" = "Mono Dash is locked";
 "NameCheap" = "NameCheap";
@@ -32,8 +31,6 @@
 "Server" = "Server";
 "Spaceship" = "Spaceship";
 "Technitium" = "Technitium";
-"TestFlight 内测" = "TestFlight Beta";
-"TestFlight 申请" = "TestFlight application";
 "Vercel" = "Vercel";
 "WebDAV 地址" = "WebDAV URL";
 "WebDAV 密码" = "WebDAV password";
@@ -79,7 +76,6 @@
 "停止服务" = "Stop Service";
 "停用" = "Stopped";
 "允许请求头" = "Allowed Headers";
-"免费版" = "Free";
 "入口" = "Entrypoint";
 "全部" = "All";
 "公钥" = "Public Key";
@@ -240,7 +236,6 @@
 "已开启" = "On";
 "已断开" = "Disconnected";
 "已更新" = "Updated";
-"已解锁" = "Unlocked";
 "应用" = "Application";
 "应用商店" = "App Store";
 "应用备份" = "App Backup";
@@ -263,7 +258,6 @@
 "恢复" = "Restore";
 "恢复备份" = "Restore Backup";
 "恢复容器" = "Resume Container";
-"恢复购买" = "Restore purchases";
 "慢查询日志" = "Slow Query Log";
 "成功" = "Success";
 "我的面板" = "My panels";
@@ -421,8 +415,6 @@
 "用户" = "User";
 "用户名" = "Username";
 "用户组" = "User Group";
-"申请 TestFlight" = "Apply to TestFlight";
-"申请 TestFlight 内测" = "Apply for the TestFlight beta";
 "申请证书" = "Apply Certificate";
 "病毒库" = "Virus Database";
 "登录日志" = "Login Log";
@@ -675,3 +667,21 @@
 "清除" = "Clear";
 "网络与磁盘 I/O" = "Network and disk I/O";
 "%lld 天 %lld 小时" = "%lld d %lld h";
+
+// Server and service lists
+"有效" = "Valid";
+"即将到期" = "Expiring soon";
+"已过期" = "Expired";
+"证书异常" = "Certificate error";
+"处理中" = "In progress";
+"到期日未知" = "Unknown expiry";
+"状态未知" = "Unknown status";
+"今天到期" = "Expires today";
+"明天到期" = "Expires tomorrow";
+"剩余 %lld 天" = "%lld days left";
+"清除筛选" = "Clear filter";
+"正在启动" = "Starting";
+"重启中" = "Restarting";
+"等待中" = "Pending";
+"监控" = "Monitoring";
+"剩余 1 天" = "1 day left";

@@ -50,7 +50,7 @@ The iOS-specific native terminal, Widgets, Live Activities, and sync have no mat
 | [runtime_page](../lib/presentation/features/runtimes/screens/runtime_page.dart) | [Runtimes](App/Features/Services/Runtimes.swift) |
 | [server_detail_page](../lib/presentation/features/server_detail/screens/server_detail_page.dart) | [MonoDashApp](App/MonoDashApp.swift) / [PanelWorkspace](App/PanelWorkspace.swift) |
 | [open_source_licenses_page](../lib/presentation/features/servers/screens/open_source_licenses_page.dart) | [PreferencesView](App/Features/Preferences/PreferencesView.swift) |
-| [premium_purchase_page](../lib/presentation/features/servers/screens/premium_purchase_page.dart) | [PreferencesView](App/Features/Preferences/PreferencesView.swift) |
+| [premium_purchase_page](../lib/presentation/features/servers/screens/premium_purchase_page.dart) | Omitted. Native server profiles have no paid tier. |
 | [servers_page](../lib/presentation/features/servers/screens/servers_page.dart) | [MonoDashApp](App/MonoDashApp.swift) / [PanelWorkspace](App/PanelWorkspace.swift) |
 | [app_icon_settings_page](../lib/presentation/features/settings/screens/app_icon_settings_page.dart) | [PreferencesView](App/Features/Preferences/PreferencesView.swift) |
 | [app_lock_settings_page](../lib/presentation/features/settings/screens/app_lock_settings_page.dart) | [PrivacyGate](App/Features/Preferences/PrivacyGate.swift) |

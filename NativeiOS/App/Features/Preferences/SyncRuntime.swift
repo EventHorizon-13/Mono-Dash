@@ -94,13 +94,7 @@ struct NativeDAV {
         for r in previous.servers where !live.contains(r.syncId) { value.tombstones[r.syncId]=now; changed=true }
         value.servers=rows; if changed { value.updatedAt=now }; try record(value); return value
     }
-    private func checkCapacity(_ value:NativeSnapshot,store:ServerStore) throws {
-        let total=value.servers.count
-        let adding=value.servers.contains(where:{r in !store.servers.contains(where:{$0.id==r.id})})
-        if total>1 && adding && !NativePurchase.shared.isUnlimited { throw NativePreferenceError.reason("同步包含多台服务器，需要 Unlimited。原数据未覆盖。") }
-    }
     private func apply(_ value:NativeSnapshot, local localValue:NativeSnapshot, to store:ServerStore) throws {
-        try checkCapacity(value,store:store)
         let live=Set(value.servers.map(\.syncId))
         let jobs=try preflight(value,store:store)
         for (server,key) in jobs {
@@ -119,7 +113,6 @@ struct NativeDAV {
         try record(value)
     }
     private func preflight(_ value:NativeSnapshot,store:ServerStore)throws->[(PanelServer,String?)] {
-        try checkCapacity(value,store:store)
         var jobs:[(PanelServer,String?)]=[]
         for r in value.servers {
             guard let id=r.id, let rawURL=r.url else {throw NativePreferenceError.reason("服务器资料无效。")}

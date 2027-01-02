@@ -143,6 +143,10 @@ struct SvcFetch<Content:View>:View {
     }
 }
 struct SvcPaged<Detail:View>:View{
+    // Only the catalog and certificate browser opt into an inline scope picker.
+    let filters: AnyView?
+    let customRow: ((SvcData) -> AnyView)?
+    let catalog: Bool
     let title:String,api:PanelAPI,path:String,query:[String:String],image:((SvcData)->AnyView)?,makeBody:(Int,String)->SvcData,headline:[String],sub:[String],detail:(SvcData)->Detail
     @State private var rows:[SvcData]=[]
     @State private var page=1
@@ -151,7 +155,11 @@ struct SvcPaged<Detail:View>:View{
     @State private var q=""
     @State private var error:String?
     @State private var generation=UUID()
-    init(_ title:String,_ api:PanelAPI,_ path:String,headline:[String],sub:[String]=[],query:[String:String]=[:],image:((SvcData)->AnyView)?=nil,body:@escaping (Int,String)->SvcData={p,s in ["page":p,"pageSize":30,"info":s]},@ViewBuilder detail:@escaping(SvcData)->Detail){self.title=title;self.api=api;self.path=path;self.headline=headline;self.sub=sub;self.query=query;self.image=image;self.makeBody=body;self.detail=detail}
+    init(_ title:String,_ api:PanelAPI,_ path:String,headline:[String],sub:[String]=[],query:[String:String]=[:],image:((SvcData)->AnyView)?=nil,
+         filters: AnyView? = nil, catalog: Bool = false, row: ((SvcData) -> AnyView)? = nil,
+         body:@escaping (Int,String)->SvcData={p,s in ["page":p,"pageSize":30,"info":s]},@ViewBuilder detail:@escaping(SvcData)->Detail){
+        self.filters = filters; self.customRow = row; self.catalog = catalog
+        self.title=title;self.api=api;self.path=path;self.headline=headline;self.sub=sub;self.query=query;self.image=image;self.makeBody=body;self.detail=detail}
     private func fetch(_ next:Int)async{
         if next>1 && busy{return};let g=UUID();generation=g;busy=true;error=nil
         defer{if generation==g {busy=false}}
@@ -160,12 +168,69 @@ struct SvcPaged<Detail:View>:View{
             rows=next==1 ? items:rows+items;page=next;more=total.map{rows.count<$0 && !items.isEmpty} ?? (items.count==30)
         }catch is CancellationError{}catch{if generation==g { self.error=error.localizedDescription }}
     }
-    var body:some View {
-        List { if let error {Section{Text(error).foregroundStyle(.red);Button("重试"){Task{await fetch(1)}}}}
-            ForEach(rows.indices,id:\.self){ i in let r=rows[i];NavigationLink{detail(r)}label:{HStack(spacing:12){if let image{image(r)};SvcRow(r,headline:headline,sub:sub)}} }
-            if more {Button("加载更多"){ Task{await fetch(page+1)} }.disabled(busy)}
-            if busy{ProgressView()}else if error==nil && rows.isEmpty { ContentUnavailableView("没有结果",systemImage:"tray") }
-        }.navigationTitle(title).searchable(text:$q,prompt:"搜索").task(id:q){do{try await Task.sleep(nanoseconds:220_000_000);try Task.checkCancellation();await fetch(1)}catch{} }.refreshable{await fetch(1)}
+    @ViewBuilder private var rowsSection: some View {
+        if let error {
+            Text(error).foregroundStyle(.red)
+            Button("重试") { Task { await fetch(1) } }
+        }
+        ForEach(rows.indices, id: \.self) { i in
+            let r = rows[i]
+            NavigationLink { detail(r) } label: {
+                if let customRow {
+                    customRow(r)
+                } else {
+                    HStack(spacing: 12) {
+                        if let image { image(r) }
+                        SvcRow(r, headline: headline, sub: sub)
+                    }
+                }
+            }
+        }
+        if more { Button("加载更多") { Task { await fetch(page + 1) } }.disabled(busy) }
+        if busy { ProgressView().frame(maxWidth: .infinity) }
+        else if error == nil && rows.isEmpty {
+            ContentUnavailableView("没有结果", systemImage: "tray")
+        }
+    }
+
+    @ViewBuilder private var pageList: some View {
+        if let filters {
+            let list = List {
+                Section {
+                    filters
+                        .listRowInsets(EdgeInsets(top: 2, leading: catalog ? 20 : 0,
+                                                  bottom: catalog ? 10 : 2, trailing: catalog ? 20 : 0))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
+                Section { rowsSection }
+            }
+            .listSectionSpacing(14)
+            .contentMargins(.top, 6, for: .scrollContent)
+            .searchable(text: $q, placement: .toolbar, prompt: "搜索")
+            .searchToolbarBehavior(.minimize)
+            if catalog { list.listStyle(.plain) }
+            else { list.listStyle(.insetGrouped) }
+        } else {
+            List { rowsSection }
+                .listStyle(.insetGrouped)
+                .contentMargins(.top, 8, for: .scrollContent)
+                .searchable(text: $q, placement: .toolbar, prompt: "搜索")
+                .searchToolbarBehavior(.minimize)
+        }
+    }
+
+    var body: some View {
+        pageList
+            .navigationTitle(title)
+            .task(id: q) {
+                do {
+                    try await Task.sleep(for: .milliseconds(220))
+                    try Task.checkCancellation()
+                    await fetch(1)
+                } catch {}
+            }
+            .refreshable { await fetch(1) }
     }
 }
 struct SvcRow:View {

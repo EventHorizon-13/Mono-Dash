@@ -44,7 +44,7 @@ struct NativeSnapshot: Codable, Equatable {
     static func read(_ data: Data) throws -> Self {
         guard data.count <= 1_000_000 else { throw NativePreferenceError.reason("同步文件超过 1 MB。") }
         var value = try JSONDecoder().decode(Self.self, from: data)
-        guard value.schemaVersion == 1, date(value.updatedAt) != nil, value.servers.count < 1000,
+        guard value.schemaVersion == 1, date(value.updatedAt) != nil,
               value.servers.allSatisfy({ $0.id != nil && $0.url != nil && date($0.updatedAt) != nil }),
               value.tombstones.allSatisfy({ UUID(uuidString: $0.key) != nil && date($0.value) != nil }) else {
             throw NativePreferenceError.reason("不支持或损坏的 Mono Dash 同步文件，未覆盖。")

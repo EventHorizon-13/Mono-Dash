@@ -45,7 +45,7 @@ struct PanelWorkspace:View {
             Tab("更多",systemImage:"ellipsis",value:.more){
                 NavigationStack(path:$morePath) { more.toolbar { exitToolbar } }.tint(Color.monitorBlue)
             }
-        }.tabBarMinimizeBehavior(.onScrollDown).tint(Color.primary)
+        }.tabBarMinimizeBehavior(.never).tint(Color.monitorBlue)
     }
     func navigation<Content:View>(@ViewBuilder _ content:()->Content)->some View {
         NavigationStack{
@@ -59,18 +59,15 @@ struct PanelWorkspace:View {
     }
     @Environment(\.dynamicTypeSize) private var type
     private var more: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                destinations("常用", [.terminal, .process, .disks, .logs])
-                destinations("服务", [.apps, .certificates, .runtimes, .databases])
-                destinations("主机", [.supervisor, .firewall, .ssh, .toolbox])
-                destinations("运维", [.cron, .backup, .snapshots, .panel])
-            }
-            .frame(maxWidth: 720)
-            .padding(.horizontal, 16).padding(.vertical, 10)
-            .frame(maxWidth: .infinity)
+        List {
+            destinations("常用", [.terminal, .process, .disks, .logs])
+            destinations("服务", [.apps, .certificates, .runtimes, .databases])
+            destinations("主机", [.supervisor, .firewall, .ssh, .toolbox])
+            destinations("运维", [.cron, .backup, .snapshots, .panel])
         }
-        .background(Color.monitorPaper)
+        .listStyle(.insetGrouped)
+        .listSectionSpacing(18)
+        .contentMargins(.top, 8, for: .scrollContent)
         .navigationTitle("更多")
         .navigationDestination(for: PanelRoute.self) { $0.screen(api) }
     }
@@ -78,11 +75,10 @@ struct PanelWorkspace:View {
     private func destinations(_ title: LocalizedStringKey, _ routes: [PanelRoute]) -> some View {
         let count = type.isAccessibilitySize ? 1 : (type > .large ? 2 : 4)
         let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: count)
-        return VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.subheadline).foregroundStyle(.secondary).padding(.leading, 4).accessibilityAddTraits(.isHeader)
+        return Section {
             LazyVGrid(columns: columns, spacing: 16) {
                 ForEach(routes) { route in
-                    NavigationLink(value: route) {
+                    Button { morePath.append(route) } label: {
                         if type.isAccessibilitySize {
                             PanelDestination(title: route.label, symbol: route.symbol)
                                 .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
@@ -100,8 +96,10 @@ struct PanelWorkspace:View {
                     .accessibilityIdentifier("route.\(route.rawValue)")
                 }
             }
-            .padding(.bottom, 16)
-            .overlay(alignment: .bottom) { Divider() }
+            .padding(.vertical, 6)
+            .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+        } header: {
+            Text(title).textCase(nil)
         }
     }
 }

@@ -133,7 +133,6 @@ struct MonoPrivacyGate<Content: View>: View {
             if new == .background {pin="";promptedBiometric=false;lock.background()}
             if new == .active {
                 promptBiometricsIfNeeded()
-                Task {await NativePurchase.shared.refresh()}
             }
         }
         .onChange(of:lock.locked){_,locked in
@@ -143,7 +142,6 @@ struct MonoPrivacyGate<Content: View>: View {
         .task {
             await NativeActivity.prepareOnLaunch()
             promptBiometricsIfNeeded()
-            await NativePurchase.shared.start()
         }
         .task(id: "\(icon):\(systemScheme):\(phase == .active)") {
             guard phase == .active, UIApplication.shared.supportsAlternateIcons else { return }

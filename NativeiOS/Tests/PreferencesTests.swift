@@ -10,6 +10,19 @@ final class PreferencesTests:XCTestCase {
     func upstreamRow(_ date:String,secret:String?=nil)->NativeSyncRow {
         .init(syncId:id,name:"测试",host:"example.invalid",port:8443,isHttps:true,allowInsecureConnections:false,sortIndex:0,createdAt:t0,updatedAt:date,apiKey:secret)
     }
+    func testMultiServerImportAndMergeDoNotDependOnStoreProducts() throws {
+        let entries: [[String:Any]] = (1...6).map {
+            ["name":"Machine \($0)", "host":"node-\($0).invalid", "port":443, "isHttps":true]
+        }
+        let input = try JSONSerialization.data(withJSONObject: entries)
+        let imported = try NativeSnapshot.readPortable(input)
+        let original = NativeSnapshot(updatedAt:t0,servers:[upstreamRow(t0)],tombstones:[:])
+        let combined = original.merged(imported)
+        XCTAssertEqual(combined.servers.count, 7)
+        XCTAssertEqual(try NativeSnapshot.read(combined.scrub().data()).servers.count, 7)
+        XCTAssertEqual(combined.merged(imported).servers.count, 7)
+    }
+
     func testUpstreamPayloadRoundtripAndScrub() throws {
         let snap=NativeSnapshot(updatedAt:t1,servers:[upstreamRow(t1,secret:"synthetic-not-a-key")],tombstones:[:])
         XCTAssertEqual(try NativeSnapshot.read(snap.data()),snap)

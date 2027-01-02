@@ -8,7 +8,7 @@ def add(names,file):
         assert n not in routes,n
         routes[n]=file
 add("servers server_detail more","App/MonoDashApp.swift / App/PanelWorkspace.swift")
-add("premium_purchase open_source_licenses app_icon_settings card_style_settings","App/Features/Preferences/PreferencesView.swift")
+add("open_source_licenses app_icon_settings card_style_settings","App/Features/Preferences/PreferencesView.swift")
 add("app_lock_settings","App/Features/Preferences/PrivacyGate.swift")
 add("app_store","App/Features/Services/Applications.swift")
 add("containers container_list","App/Features/Operations/DockerHome.swift")
@@ -38,6 +38,10 @@ lines=["# Native navigation index","","This is a source-level navigation invento
        "The iOS-specific native terminal, Widgets, Live Activities, and sync have no matching Flutter page file and are tested separately.","","| Original page | Native implementation |","|---|---|"]
 for source in sources:
     name=source.name.removesuffix("_page.dart")
+    if name == "premium_purchase":
+        old=source.relative_to(here.parent).as_posix()
+        lines.append(f"| [{source.stem}](../{old}) | Omitted. Native server profiles have no paid tier. |")
+        continue
     if name not in routes: print("No native mapping:",source,file=sys.stderr);fail=True;continue
     targets=routes[name].split(" / ")
     for t in targets:
@@ -49,5 +53,5 @@ body="\n".join(lines)+"\n"
 p=here/"SURFACES.md"
 if "--check" in sys.argv:
     if p.read_text()!=body:raise SystemExit("Navigation index out of date; run Tools/surface_map.py")
-    print(f"{len(sources)} upstream page files mapped to existing native source files.")
+    print(f"{len(sources)} upstream page files accounted for.")
 else:p.write_text(body)

@@ -13,15 +13,26 @@ struct SSLHome:View{
     @State private var tab="ssl"
     let categories=[("ssl","证书"),("acme","ACME"),("dns","DNS"),("ca","CA")]
     var body:some View{
-        VStack{Picker("分类",selection:$tab){ForEach(categories.indices,id:\.self){Text(categories[$0].1).tag(categories[$0].0)}}.pickerStyle(.segmented).padding(.horizontal)
-            SvcPaged(categories.first{$0.0==tab}?.1 ?? "证书",api,WebWire.base+"/\(tab)/search",headline:tab=="ssl" ? ["primaryDomain","description"]:["name","email","commonName"],sub:tab=="ssl" ? ["status","expireDate"]:["type","keyType"],body:{p,q in tab=="ssl" ? ["page":p,"pageSize":30,"domain":q,"order":"ascending","orderBy":"expire_date"]:SSLWire.search(p,q)}){r in
-                if tab=="ssl"{SSLDetails(api:api,id:SvcValues.int(r["id"]))}else{SSLAccountDetails(api:api,kind:tab,r:r)}
-            }.id(tab)
-        }.toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
+        let picker = Picker("分类", selection: $tab) {
+            ForEach(categories.indices, id: \.self) { i in
+                Text(LocalizedStringKey(categories[i].1)).tag(categories[i].0)
+            }
+        }.pickerStyle(.segmented)
+        SvcPaged(String(localized: "证书"), api, WebWire.base + "/\(tab)/search",
+                 headline: ["name","email","commonName"], filters: AnyView(picker),
+                 row: { r in AnyView(CredentialRow(tab: tab, item: r)) },
+                 body: { p, q in
+                     tab == "ssl" ? ["page":p,"pageSize":30,"domain":q,"order":"ascending","orderBy":"expire_date"] : SSLWire.search(p,q)
+                 }) { r in
+            if tab == "ssl" { SSLDetails(api: api, id: SvcValues.int(r["id"])) }
+            else { SSLAccountDetails(api: api, kind: tab, r: r) }
+        }
+        .id(tab)
+        .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
             if tab=="ssl"{NavigationLink("申请证书"){SSLCertEditor(api:api,d:[:])};NavigationLink("粘贴 PEM 证书"){SSLUpload(api:api,mode:"paste")};NavigationLink("读取服务器证书"){SSLUpload(api:api,mode:"local")};NavigationLink("从“文件”导入"){SSLImportFiles(api:api)}}
             if tab=="dns"{ForEach(SSLWire.providerFields.keys.sorted(),id:\.self){p in NavigationLink(p){SSLAccountEditor(api:api,kind:"dns",provider:p,r:[:])}}}
             if tab=="ca" || tab=="acme"{NavigationLink("新建账户"){SSLAccountEditor(api:api,kind:tab,provider:"",r:[:])}}
-        }label:{Image(systemName:"plus")}}}
+        }label:{Image(systemName:"plus").accessibilityLabel("添加")}}}
     }
 }
 struct SSLCertEditor:View{
@@ -38,7 +49,11 @@ struct SSLCertEditor:View{
 struct SSLDetails:View{
     let api:PanelAPI,id:Int
     var body:some View{SvcFetch(load:{try await api.request("GET",WebWire.base+"/ssl/\(id)")}){v in let r=v as? SvcData ?? [:]
-        List{Section{SvcFacts(r,[("primaryDomain","域名"),("domains","其他域名"),("provider","验证方式"),("status","状态"),("expireDate","到期"),("keyType","密钥"),("organization","颁发者"),("description","备注"),("certPath","证书路径")])}
+        List{
+            Section {
+                CertificateSummary(item: r, detailed: true)
+            }
+            Section{SvcFacts(r,[("primaryDomain","域名"),("domains","其他域名"),("provider","验证方式"),("keyType","密钥"),("organization","颁发者"),("description","备注"),("certPath","证书路径")])}
             if let pem=r["pem"] as? String,!pem.isEmpty{NavigationLink("查看证书 PEM"){SvcText(title:"证书 PEM",value:pem)}}
             NavigationLink("编辑申请配置"){SSLCertEditor(api:api,d:r)}
             if ["manual","local","upload",""].contains(SvcValues.text(r["provider"])){NavigationLink("替换此证书"){List{
@@ -130,4 +145,89 @@ struct SSLSaveArchive:View{
         var req=try api.signedRequest("POST",WebWire.base+(ca ? "/ca/download":"/ssl/download"));req.setValue("application/json",forHTTPHeaderField:"Content-Type");req.setValue("application/octet-stream",forHTTPHeaderField:"Accept");req.httpBody=try JSONSerialization.data(withJSONObject:[ca ? "id":"sslId":id])
         let (data,response)=try await api.session.data(for:req);guard let status=(response as? HTTPURLResponse)?.statusCode,(200...299).contains(status),data.starts(with:[0x50,0x4b]) else{throw SvcProblem("面板未返回预期的 ZIP 证书包。")};document=SSLArchiveDoc(data);exporting=true
     }catch{self.error=error.localizedDescription}}
+}
+
+private struct CredentialRow: View {
+    let tab: String
+    let item: SvcData
+
+    var body: some View {
+        if tab == "ssl" {
+            TimelineView(.everyMinute) { context in
+                CertificateSummary(item: item, now: context.date)
+            }
+        } else {
+            HStack(spacing: 12) {
+                Image(systemName: tab == "dns" ? "globe" : (tab == "acme" ? "person.crop.circle" : "seal"))
+                    .font(.title2).foregroundStyle(tab == "dns" ? Color.monitorBlue : Color.monitorViolet)
+                    .frame(width: 28).accessibilityHidden(true)
+                SvcRow(item, headline: ["name","email","commonName"], sub: ["type","keyType"])
+            }
+        }
+    }
+}
+
+private struct CertificateSummary: View {
+    let item: SvcData
+    var detailed = false
+    var now = Date()
+    @Environment(\.dynamicTypeSize) private var size
+
+    private func appearance(_ record: CertificateValidity) -> (String, Color, String) {
+        switch record.state {
+        case .valid: return ("checkmark.shield.fill", .monitorJade, String(localized: "有效"))
+        case .soon: return ("clock.badge.exclamationmark", .monitorOchre, String(localized: "即将到期"))
+        case .expired: return ("exclamationmark.shield.fill", .red, String(localized: "已过期"))
+        case .failed: return ("xmark.shield.fill", .red, String(localized: "证书异常"))
+        case .pending: return ("clock", .monitorBlue, String(localized: "处理中"))
+        case .unknown:
+            let status = record.expiration == nil ? String(localized: "到期日未知") : record.rawStatus
+            return ("shield", .secondary, status.isEmpty ? String(localized: "状态未知") : status)
+        }
+    }
+
+    private func remaining(_ record: CertificateValidity) -> String? {
+        guard let days = record.days, record.state == .valid || record.state == .soon else { return nil }
+        if days == 0 { return String(localized: "今天到期") }
+        if days == 1 { return String(localized: "明天到期") }
+        return String(localized: "剩余 \(days) 天")
+    }
+
+    var body: some View {
+        let record = CertificateValidity(status: SvcValues.text(item["status"]),
+                                         expiry: SvcValues.text(item["expireDate"]), now: now)
+        let (symbol, ink, status) = appearance(record)
+        let domain = SvcValues.first(item, ["primaryDomain","description","domain"])
+        let expiry = record.expiration?.formatted(date: .abbreviated, time: detailed ? .shortened : .omitted)
+        let line = [status, expiry].compactMap { $0 }.joined(separator: " · ")
+        let layout = size.isAccessibilitySize || detailed
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 5))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 8))
+        HStack(spacing: 12) {
+            Image(systemName: symbol).font(.title2).foregroundStyle(ink).frame(width: 28)
+                .accessibilityHidden(true)
+            layout {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(domain.isEmpty ? "—" : domain).font(.body.weight(.medium))
+                        .lineLimit(detailed || size.isAccessibilitySize ? nil : 2)
+                        .truncationMode(.middle)
+                    Text(line).font(.footnote)
+                        .foregroundStyle(record.state == .valid ? Color.secondary : ink)
+                    if detailed, record.state == .failed || record.state == .pending || record.state == .unknown {
+                        if !record.rawStatus.isEmpty && record.rawStatus != status {
+                            Text(record.rawStatus).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let text = remaining(record) {
+                    Text(text).font(.subheadline.monospacedDigit())
+                        .foregroundStyle(record.state == .soon ? ink : Color.secondary)
+                        .fixedSize(horizontal: !size.isAccessibilitySize, vertical: true)
+                }
+            }
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
+    }
 }

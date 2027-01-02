@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
-swiftc -swift-version 5 App/Features/Files/FileWireProtocols.swift App/Features/System/SystemModels.swift App/Core/ProfileMetrics.swift Tools/PortableContracts.swift -o "$t/data"
+swiftc -swift-version 5 App/Features/Files/FileWireProtocols.swift App/Features/System/SystemModels.swift App/Core/ProfileMetrics.swift App/Features/Services/ServiceSummary.swift Tools/PortableContracts.swift -o "$t/data"
 "$t/data"
 if [[ $(uname) == Linux ]]; then
   # The parser alone accepts @State var a=false,b=false, but Xcode rejects it.

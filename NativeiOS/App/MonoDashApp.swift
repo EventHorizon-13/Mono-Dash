@@ -33,7 +33,6 @@ struct MonoHome: View {
                 }
             }
         }
-        .task { await NativePurchase.shared.start() }
         .onReceive(NotificationCenter.default.publisher(for:.panelCredentialsChanged)){ event in
             if let id = event.object as? UUID, selected?.id == id { selected = nil }
         }
@@ -59,10 +58,10 @@ private struct ProfileCard: View {
     private var terminal: Bool { style == "terminal" }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(server.name).font(.title2.weight(.semibold))
+                    Text(server.name).font(.title3.weight(.semibold))
                         .lineLimit(type.isAccessibilitySize ? nil : 2)
                     HStack(spacing: 8) {
                         if let snapshot, snapshot.error == nil {
@@ -172,10 +171,7 @@ private struct ProfileLibrary:View {
                 Section {
                     ForEach(shown){ entry in
                         profileRow(entry)
-                            .listRowBackground(Color.clear)
-                            .listRowInsets(EdgeInsets(top: 26, leading: 24, bottom: 26, trailing: 24))
-                            .listRowSeparator(.hidden, edges: .top)
-                            .listRowSeparator(shown.last?.id == entry.id ? .hidden : .visible, edges: .bottom)
+                            .listRowInsets(EdgeInsets(top: 19, leading: 16, bottom: 19, trailing: 16))
                             .swipeActions(edge:.trailing,allowsFullSwipe:false){
                                 Button("删除",systemImage:"trash",role:.destructive){removing=entry}
                                 Button("编辑",systemImage:"pencil"){editor=ProfileFormID(entry:entry)}.tint(Color.monitorBlue)
@@ -186,9 +182,9 @@ private struct ProfileLibrary:View {
                 }
             }
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(Color.monitorPaper)
+        .listStyle(.insetGrouped)
+        .contentMargins(.top, 8, for: .scrollContent)
+        .listSectionSpacing(14)
         .environment(\.editMode, $editMode)
         .overlay {
             if !searching && store.servers.isEmpty && store.loadError == nil {
@@ -285,19 +281,33 @@ private struct ProfileLibrary:View {
     }
 
     private func add(){
-        if NativePurchase.shared.mayAdd(currentCount:store.servers.count) {editor=ProfileFormID(entry:nil)}
-        else {error=String(localized:"免费版支持一台服务器。请前往设置查看或恢复多服务器授权。")}
+        editor = ProfileFormID(entry: nil)
     }
     private func refresh() async {
         let entries = store.servers
         let ids = Set(entries.map(\.id))
         traces = traces.filter { ids.contains($0.key) }
         snapshots = snapshots.filter { ids.contains($0.key) }
+        let activeProfiles = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
+        func accept(_ result: (UUID, ProfileSnapshot)) {
+            let (id, val) = result
+            guard !Task.isCancelled, let entry = activeProfiles[id], store.servers.contains(entry) else { return }
+            snapshots[id] = val
+            traces[id, default: ProfileTrace()].append(val.cpu, for: entry.baseURL, at: Date(), interval: interval)
+        }
+        // Limit concurrent requests, not the number of saved profiles.
         await withTaskGroup(of:(UUID,ProfileSnapshot).self){ group in
+            var activeCount = 0
             for s in entries {
+                guard !Task.isCancelled else{break}
+                if activeCount == 6, let result = await group.next() {
+                    activeCount -= 1
+                    accept(result)
+                }
                 guard !Task.isCancelled else{break}
                 do {
                     let key=try store.key(for:s.id)
+                    activeCount += 1
                     group.addTask {
                         let api=PanelAPI(server:s,key:key)
                         do {
@@ -315,11 +325,7 @@ private struct ProfileLibrary:View {
                     traces[s.id] = nil
                 }
             }
-            for await (id, val) in group where !Task.isCancelled {
-                guard let entry = entries.first(where: { $0.id == id }), store.servers.contains(entry) else { continue }
-                snapshots[id] = val
-                traces[id, default: ProfileTrace()].append(val.cpu, for: entry.baseURL, at: Date(), interval: interval)
-            }
+            for await result in group where !Task.isCancelled { accept(result) }
         }
     }
 }
@@ -377,7 +383,6 @@ private struct ProfileEditor:View {
         job=Task{@MainActor in
             defer{working=false}
             do {
-                guard entry != nil || NativePurchase.shared.mayAdd(currentCount:store.servers.count) else {throw ProfileError.invalidProfile}
                 let address=try PanelAPI.endpoint(endpoint)
                 let label=name.trimmingCharacters(in:.whitespacesAndNewlines)
                 let server=PanelServer(id:entry?.id ?? UUID(),name:label.isEmpty ? (address.host() ?? address.absoluteString) : label,baseURL:address)

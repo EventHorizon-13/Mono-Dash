@@ -224,8 +224,19 @@ struct FilesHome: View {
         }
     }
     private func icon(_ file: PanelFile, grid: Bool) -> some View {
-        let tint: Color = file.directory ? .monitorSpark : (file.isImage ? .monitorViolet : .secondary)
-        return Image(systemName: file.directory ? "folder.fill" : file.symbol)
+        let tint: Color
+        let symbol: String
+        let ext = file.suffix
+        if file.directory { tint = .monitorSpark; symbol = "folder.fill" }
+        else if file.symlink || file.special { tint = .secondary; symbol = file.symbol }
+        else if file.isImage { tint = .monitorViolet; symbol = "photo" }
+        else if ["zip","7z","tgz","tar","gz","bz2","xz","rar"].contains(ext) {
+            tint = .monitorOchre; symbol = "doc.zipper"
+        } else if ["json","sh","yaml","yml","conf","py","js","toml","css","html"].contains(ext) {
+            tint = .monitorJade; symbol = "chevron.left.forwardslash.chevron.right"
+        } else if ext == "pdf" { tint = .red; symbol = "doc.richtext" }
+        else { tint = .secondary; symbol = file.symbol }
+        return Image(systemName: symbol)
             .font(.system(size: grid ? 43 : 27, weight: .medium))
             .foregroundStyle(tint)
             .frame(width: grid ? 60 : 36, height: grid ? 52 : 42)

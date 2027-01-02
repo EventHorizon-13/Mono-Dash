@@ -35,12 +35,6 @@
 	<true/>
 	<key>MonoAppGroup</key>
 	<string>$(MONO_APP_GROUP)</string>
-	<key>MonoBetaURL</key>
-	<string>$(MONO_BETA_URL)</string>
-	<key>MonoRevenueCatPublicKey</key>
-	<string>$(MONO_REVENUECAT_PUBLIC_KEY)</string>
-	<key>MonoUnlimitedProductIDs</key>
-	<string>$(MONO_UNLIMITED_PRODUCT_IDS)</string>
 	<key>MonoWidgetKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)$(MONO_APP_IDENTIFIER).widget</string>
 	<key>NSAppTransportSecurity</key>

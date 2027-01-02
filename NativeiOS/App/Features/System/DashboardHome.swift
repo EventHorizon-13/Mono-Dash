@@ -31,17 +31,25 @@ struct DashboardHome:View {
         if current.isEmpty && fail==nil { ProgressView("连接面板…") }
         if let fail { SysNotice(message:fail){reset+=1} }
         if !base.isEmpty || !current.isEmpty {
-            overviewSection
-            detailsSection
-            hostSection
-            ioSection
+            Section { overviewSection }
+            Section {
+                if let seconds = sysInt(current["uptime"]), seconds >= 0 {
+                    LabeledContent {
+                        Text("\(seconds / 86400) 天 \((seconds % 86400) / 3600) 小时")
+                            .foregroundStyle(.secondary).monospacedDigit()
+                    } label: { systemLabel("运行时间", "clock", .teal) }
+                }
+                detailsSection
+                hostSection
+                ioSection
+            }
             resourcesSection
             devicesSection
         }
     }
-    .listStyle(.plain)
-    .scrollContentBackground(.hidden)
-    .background(Color.monitorPaper)
+    .listStyle(.insetGrouped)
+    .listSectionSpacing(18)
+    .contentMargins(.top, 8, for: .scrollContent)
     .navigationTitle(api.server.name)
     .navigationBarTitleDisplayMode(.large)
     .toolbar { ToolbarItemGroup(placement: .topBarTrailing) {
@@ -91,22 +99,28 @@ struct DashboardHome:View {
 
     private var overviewSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            identity.padding(.bottom, 30)
+            identity.padding(.bottom, 22)
             readings([.cpu, .memory, .disk])
             MonitorTrend(history: history, window: window, metric: metric, compare: compare)
-                .padding(.top, 26).padding(.bottom, 25)
+                .padding(.top, 23).padding(.bottom, 18)
             Divider()
-            readings([.download, .upload]).padding(.vertical, 21)
-            Divider()
-            if let seconds = sysInt(current["uptime"]), seconds >= 0 {
-                LabeledContent("运行时间") {
-                    Text("\(seconds / 86400) 天 \((seconds % 86400) / 3600) 小时")
-                        .monospacedDigit().foregroundStyle(.secondary)
-                }.padding(.top, 21).padding(.bottom, 7)
-            }
+            readings([.download, .upload]).padding(.top, 16)
         }
-        .listRowInsets(EdgeInsets(top: 0, leading: 24, bottom: 8, trailing: 24))
-        .listRowSeparator(.hidden).listRowBackground(Color.clear)
+        .padding(.vertical, 10)
+        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+    }
+
+    private func systemLabel(_ title: LocalizedStringKey, _ symbol: String, _ ink: Color) -> some View {
+        Label {
+            Text(title).foregroundStyle(.primary)
+        } icon: {
+            Image(systemName: symbol).font(.system(size: 16, weight: .medium))
+                .symbolRenderingMode(.monochrome)
+                .foregroundStyle(.white).frame(width: 29, height: 29)
+                .background(ink, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .accessibilityHidden(true)
+        }
+        .frame(minHeight: 33)
     }
 
     private var identity: some View {
@@ -178,8 +192,8 @@ struct DashboardHome:View {
                         Image(systemName: kind == .download ? "arrow.down" : "arrow.up")
                             .foregroundStyle(kind.ink)
                     } else {
-                        Capsule().fill(kind.ink.opacity(active ? 1 : 0.82))
-                            .frame(width: 11, height: 3).accessibilityHidden(true)
+                        Image(systemName: kind == .cpu ? "cpu" : (kind == .memory ? "memorychip" : "internaldrive"))
+                            .foregroundStyle(kind.ink).accessibilityHidden(true)
                     }
                     Text(kind.label).foregroundStyle(active ? kind.ink : Color.secondary)
                 }
@@ -198,31 +212,27 @@ struct DashboardHome:View {
     }
 
     private var detailsSection: some View {
-        Section {
-            DisclosureGroup {
-                SysMetric(label:"系统负载", value:sysNum(current["loadUsagePercent"]),
-                          detail:["load1","load5","load15"].map{sysText(current[$0])}.joined(separator:" / "))
-                SysMetric(label:"内存",value:sysNum(current["memoryUsedPercent"]),detail:"\(sysBytes(current["memoryUsed"])) / \(sysBytes(current["memoryTotal"]))")
-                if (sysNum(current["swapMemoryTotal"]) ?? 0)>0 {
-                    SysMetric(label:"交换空间",value:sysNum(current["swapMemoryUsedPercent"]),detail:"\(sysBytes(current["swapMemoryUsed"])) / \(sysBytes(current["swapMemoryTotal"]))")
+        DisclosureGroup {
+            SysMetric(label:"系统负载", value:sysNum(current["loadUsagePercent"]),
+                      detail:["load1","load5","load15"].map{sysText(current[$0])}.joined(separator:" / "))
+            SysMetric(label:"内存",value:sysNum(current["memoryUsedPercent"]),detail:"\(sysBytes(current["memoryUsed"])) / \(sysBytes(current["memoryTotal"]))")
+            if (sysNum(current["swapMemoryTotal"]) ?? 0)>0 {
+                SysMetric(label:"交换空间",value:sysNum(current["swapMemoryUsedPercent"]),detail:"\(sysBytes(current["swapMemoryUsed"])) / \(sysBytes(current["swapMemoryTotal"]))")
+            }
+            if let root = rootDisk {
+                SysMetric(label:"主磁盘",value:sysNum(root["usedPercent"]),detail:"\(sysBytes(root["used"])) / \(sysBytes(root["total"]))")
+            }
+            if let perCPU=current["cpuPercent"] as? [Any], !perCPU.isEmpty {
+                DisclosureGroup("每核 CPU") {
+                    ForEach(perCPU.indices,id:\.self) { i in SysMetric(label:"CPU \(i)",value:sysNum(perCPU[i])) }
                 }
-                if let root = rootDisk {
-                    SysMetric(label:"主磁盘",value:sysNum(root["usedPercent"]),detail:"\(sysBytes(root["used"])) / \(sysBytes(root["total"]))")
-                }
-                if let perCPU=current["cpuPercent"] as? [Any], !perCPU.isEmpty {
-                    DisclosureGroup("每核 CPU") {
-                        ForEach(perCPU.indices,id:\.self) { i in SysMetric(label:"CPU \(i)",value:sysNum(perCPU[i])) }
-                    }
-                }
-            } label: { Text("资源详情") }
-            .accessibilityIdentifier("dashboard.resources")
-            .listRowSeparator(.hidden).listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets(top: 14, leading: 24, bottom: 14, trailing: 24))
-        }
+            }
+        } label: { systemLabel("资源详情", "chart.bar.fill", .blue) }
+        .accessibilityIdentifier("dashboard.resources")
     }
 
     @ViewBuilder private var ioSection:some View {
-        DisclosureGroup("网络与磁盘 I/O") {
+        DisclosureGroup {
             Picker("网卡",selection:$net){ ForEach(Array(Set(["all"]+nets)).sorted(),id:\.self){ Text($0 == "all" ? "全部" : $0).tag($0) } }
             LabeledContent("接收 / 发送",value:rate("netBytesRecv")+" / "+rate("netBytesSent"))
             LabeledContent("已接收 / 已发送",value:sysBytes(current["netBytesRecv"])+" / "+sysBytes(current["netBytesSent"]))
@@ -230,21 +240,52 @@ struct DashboardHome:View {
             LabeledContent("读取 / 写入",value:rate("ioReadBytes")+" / "+rate("ioWriteBytes"))
             LabeledContent("每秒 I/O 次数",value:counterRate("ioCount").map{String(format:"%.1f",$0)} ?? "—"); LabeledContent("平均 I/O 延迟",value:latency)
             NavigationLink("磁盘管理"){ DiskHome(api:api) }
+        } label: { systemLabel("网络与磁盘 I/O", "arrow.up.arrow.down", .orange) }
+    }
+
+    private func countRow(_ key: String, _ title: LocalizedStringKey, _ icon: String, _ color: Color) -> some View {
+        LabeledContent {
+            Text(sysText(base[key], "—")).monospacedDigit().foregroundStyle(.secondary)
+        } label: {
+            Label { Text(title).foregroundStyle(.primary) } icon: {
+                Image(systemName: icon).foregroundStyle(color)
+                    .frame(width: 29).accessibilityHidden(true)
+            }
         }
-        .listRowSeparator(.hidden).listRowBackground(Color.clear)
-        .listRowInsets(EdgeInsets(top: 14, leading: 24, bottom: 14, trailing: 24))
+        .frame(minHeight: 32)
     }
-    @ViewBuilder private var resourcesSection:some View {
-        Section("资源") { SysFacts(obj:base,keys:[("websiteNumber","网站"),("databaseNumber","数据库"),("cronjobNumber","计划任务"),("appInstalledNumber","已安装应用"),("agentNumber","节点")]) }
+
+    @ViewBuilder private var resourcesSection: some View {
+        Section("资源") {
+            if sysInt(base["websiteNumber"]) != nil {
+                NavigationLink { WebsiteHome(api: api) } label: {
+                    countRow("websiteNumber", "网站", "globe", .monitorBlue)
+                }
+            }
+            if sysInt(base["databaseNumber"]) != nil {
+                NavigationLink { DatabaseHome(api: api) } label: {
+                    countRow("databaseNumber", "数据库", "cylinder.split.1x2", .monitorViolet)
+                }
+            }
+            if sysInt(base["cronjobNumber"]) != nil {
+                NavigationLink { CronHome(api: api) } label: {
+                    countRow("cronjobNumber", "计划任务", "calendar", .monitorOchre)
+                }
+            }
+            if sysInt(base["appInstalledNumber"]) != nil {
+                NavigationLink { AppsHome(api: api, installed: true) } label: {
+                    countRow("appInstalledNumber", "已安装应用", "square.grid.2x2", .monitorBlue)
+                }
+            }
+            if sysInt(base["agentNumber"]) != nil {
+                countRow("agentNumber", "节点", "network", .monitorJade)
+            }
+        }
     }
-    @ViewBuilder private var hostSection:some View {
-        Section {
-            DisclosureGroup {
+    private var hostSection: some View {
+        DisclosureGroup {
             SysFacts(obj:base,keys:[("ipV4Addr","IPv4"),("kernelArch","架构"),("cpuModelName","处理器"),("cpuCores","物理核"),("cpuLogicalCores","逻辑核"),("kernelVersion","内核"),("virtualizationSystem","虚拟化"),("cpuMhz","CPU MHz"),("systemProxy","系统代理")]); SysFacts(obj:current,keys:[("timeSinceUptime","启动时间"),("procs","进程数"),("load1","1 分钟负载"),("load5","5 分钟负载"),("load15","15 分钟负载"),("cpuTotal","CPU 总数"),("memoryFree","空闲内存（字节）"),("memoryAvailable","可用内存（字节）"),("memoryCache","缓存（字节）")])
-            } label: { Text("主机信息") }
-            .listRowSeparator(.hidden).listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets(top: 14, leading: 24, bottom: 14, trailing: 24))
-        }
+        } label: { systemLabel("主机信息", "server.rack", .indigo) }
     }
     @ViewBuilder private var devicesSection:some View {
         ForEach(["topCPUItems","topMemItems","gpuData","xpuData","diskData"],id:\.self) { key in

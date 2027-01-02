@@ -24,7 +24,3 @@ targets:
       - ../ios/ServerStatusWidgetExtension/Assets.xcassets
       - ../ios/ServerStatusWidgetExtension/en.lproj
       - ../ios/ServerStatusWidgetExtension/zh-Hans.lproj
-packages:
-  RevenueCat:
-    url: https://github.com/RevenueCat/purchases-ios.git
-    revision: 629a56ecef190469914b8f0914bf0446363eb09f

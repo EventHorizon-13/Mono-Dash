@@ -45,7 +45,7 @@ struct WebsiteHome:View{
         .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{Section("新建网站"){ForEach(["static","proxy","runtime","stream"],id:\.self){k in NavigationLink(["static":"静态网站","proxy":"反向代理","runtime":"运行环境网站","stream":"TCP / UDP 转发"][k] ?? k){WebsiteCreator(api:api,kind:k)}}}
             Picker("筛选",selection:$type){Text("全部").tag("");Text("静态").tag("static");Text("代理").tag("proxy");Text("运行环境").tag("runtime");Text("四层转发").tag("stream")}
             NavigationLink("网站分组"){WebsiteGroups(api:api)};NavigationLink("证书管理"){SSLHome(api:api)};NavigationLink("OpenResty"){OpenRestyHome(api:api)}
-        }label:{Image(systemName:"ellipsis.circle")}}}
+        }label:{Image(systemName:"ellipsis").accessibilityLabel("更多")}}}
     }
 }
 struct WebsiteCreator:View{

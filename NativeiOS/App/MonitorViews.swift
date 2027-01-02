@@ -134,7 +134,10 @@ struct ProfileReadings: View {
         return ForEach([MonitorKind.cpu, .memory, .disk]) { item in
             let number = item == .cpu ? snapshot.cpu : (item == .memory ? snapshot.ram : snapshot.disk)
             layout {
-                Text(item.label).font(.subheadline).foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    Circle().fill(item.ink).frame(width: 6, height: 6).accessibilityHidden(true)
+                    Text(item.label).font(.footnote).foregroundStyle(.secondary)
+                }.fixedSize()
                 MonitorNumber(value: number, compact: true, terminal: terminal)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -166,12 +169,27 @@ struct ProfileSparkline: View {
 struct PanelSymbol: View {
     let name: String
     var size: CGFloat = 40
+    private var ink: Color {
+        switch name {
+        case "lock.shield", "lock.fill", "checkmark.seal", "shield.lefthalf.filled",
+             "arrow.triangle.2.circlepath", "chart.xyaxis.line", "waveform.path.ecg",
+             "bubble.left.and.bubble.right": return .monitorJade
+        case "cylinder", "square.3.layers.3d", "square.stack.3d.up", "tray.2",
+             "square.grid.2x2", "list.bullet.rectangle", "cpu", "network": return .monitorViolet
+        case "clock", "archivebox", "externaldrive", "chart.pie", "internaldrive",
+             "camera.viewfinder", "wrench.adjustable": return .monitorOchre
+        case "terminal", "key.horizontal", "switch.2": return .secondary
+        default: return .monitorBlue
+        }
+    }
+
     var body: some View {
         Image(systemName: name)
-            .font(.system(size: size * 0.52, weight: .regular))
+            .font(.system(size: size * 0.52, weight: .medium))
             .symbolRenderingMode(.monochrome)
-            .foregroundStyle(.secondary)
-            .frame(width: size * 0.80, height: size)
+            .foregroundStyle(ink)
+            .frame(width: size, height: size)
+            .background(ink.opacity(0.115), in: RoundedRectangle(cornerRadius: size * 0.26, style: .continuous))
             .accessibilityHidden(true)
     }
 }
@@ -181,7 +199,7 @@ struct PanelDestination: View {
     let symbol: String
     var body: some View {
         HStack(spacing: 12) {
-            PanelSymbol(name: symbol, size: 34)
+            PanelSymbol(name: symbol, size: 30)
             Text(title).foregroundStyle(.primary)
         }.padding(.vertical, 2)
     }

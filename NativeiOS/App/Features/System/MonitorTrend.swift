@@ -127,7 +127,7 @@ struct MonitorTrend: View {
         .overlay(alignment: .topLeading) {
             Text(metric.isRate ? formatted(maximum) : (maximum / 100).formatted(.percent.precision(.fractionLength(0))))
                 .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
-                .padding(.trailing, 8).background(Color.monitorPaper).offset(y: -7)
+                .padding(.trailing, 8).background(Color(uiColor: .secondarySystemGroupedBackground)).offset(y: -7)
         }
     }
 }

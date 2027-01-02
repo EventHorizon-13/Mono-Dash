@@ -5,7 +5,6 @@ import UIKit
 
 struct PreferencesView:View {
     @ObservedObject var store:ServerStore
-    @StateObject private var purchase=NativePurchase.shared
     @AppStorage("mono.appearance") private var appearance="system"
     @AppStorage("mono.icon") private var icon="default"
     @AppStorage("mono.cardStyle") private var style="simple"
@@ -19,7 +18,6 @@ struct PreferencesView:View {
     var body:some View {
         List {
             Section {
-                NavigationLink { MonoPremiumView() } label: { HStack { PanelDestination(title:"Mono Dash Unlimited",symbol:"sparkles"); Spacer(); Text(purchase.isUnlimited ? "已解锁":"免费版").font(.subheadline).foregroundStyle(.secondary) } }
                 NavigationLink { MonoLockSettings() } label: { PanelDestination(title:"应用锁",symbol:"lock.shield") }
                 NavigationLink { MonoSyncView(store:store) } label: { PanelDestination(title:"同步与迁移",symbol:"arrow.triangle.2.circlepath") }
             }
@@ -53,27 +51,11 @@ struct PreferencesView:View {
                 NavigationLink { MonoAbout() } label: { PanelDestination(title:"关于与许可证",symbol:"info.circle") }
                 Link(destination:URL(string:"https://github.com/EventHorizon-13/Mono-Dash/issues")!){ PanelDestination(title:"反馈问题",symbol:"bubble.left.and.bubble.right") }
             }
-        }.navigationTitle("设置")
-    }
-}
-private struct MonoPremiumView:View {
-    @ObservedObject var purchase=NativePurchase.shared
-    var body:some View {
-        Form {
-            Section {
-                Label("Mono Dash Unlimited",systemImage:"square.stack.3d.up").font(.title2.bold())
-                Text(purchase.isUnlimited ? "已解锁多服务器管理。":"免费版可管理一台服务器。解锁后可以添加更多。")
-            }
-            Section("App Store") {
-                ForEach(purchase.offers){p in Button{Task{await purchase.buyOffering(p)}} label:{HStack{Text(p.name);Spacer();Text(p.price)}}}
-                ForEach(purchase.products,id:\.id){p in Button { Task { await purchase.buy(p) } } label: {HStack{Text(p.displayName);Spacer();Text(p.displayPrice)}} }
-                Button("恢复购买"){Task{await purchase.restore()}}
-                if purchase.loading {ProgressView()}
-                if let status=purchase.status {Text(status).foregroundStyle(.secondary)}
-            }.disabled(purchase.loading)
-            if NativeRevenueBridge.shared.betaURL != nil { NavigationLink("申请 TestFlight 内测"){NativeBetaForm()} }
-            Section { Text("购买由 App Store 验证。单独签名的分支与原应用不是同一商品，不能迁移另一个包名的购买。").font(.footnote).foregroundStyle(.secondary) }
-        }.navigationTitle("Unlimited").task{await purchase.loadProducts()}
+        }
+        .listStyle(.insetGrouped)
+        .listSectionSpacing(18)
+        .contentMargins(.top, 8, for: .scrollContent)
+        .navigationTitle("设置")
     }
 }
 private struct HeadersEditor:View {
@@ -156,7 +138,6 @@ private struct MonoAbout:View {
             Section("开源许可证") {
                 NativeLicenseLink(name: "Mono Dash · GPL-3.0", resource: "MonoDash-GPL")
                 NativeLicenseLink(name: "SwiftTerm · MIT", resource: "SwiftTerm-LICENSE")
-                NativeLicenseLink(name: "RevenueCat · MIT", resource: "RevenueCat-MIT")
                 NativeLicenseLink(name: "swift-png · h · swift-argument-parser", resource: "SwiftPackages-Notices")
             }
         }.navigationTitle("关于")

@@ -50,6 +50,22 @@ import FoundationNetworking
         try verify(trace.points(for: host).count == 1 && trace.points(for: host).last?.percent == 0, "gap splits the trace, zero remains valid")
         trace.append(nil, for: host, at: start.addingTimeInterval(81), interval: 1)
         try verify(trace.points(for: host).isEmpty, "missing data breaks the trace")
-        print("PASS: \(count) file/terminal/monitor/profile contracts (production Swift, no real host).")
+        let now = try Date.ISO8601FormatStyle().parse("2027-01-02T02:00:00Z")
+        var local = Calendar(identifier: .gregorian)
+        local.timeZone = TimeZone(secondsFromGMT: 8 * 3600)!
+        func cert(_ expiry: String, _ status: String = "ready") -> CertificateValidity {
+            CertificateValidity(status: status, expiry: expiry, now: now, calendar: local)
+        }
+        try verify(cert("2027-02-06T09:02:25Z").state == .valid, "ready certificate")
+        try verify(cert("2027-01-15T23:30:00.123Z").days == 14, "UTC to local day with fractional seconds")
+        try verify(cert("2027-01-16T08:00:00+08:00").state == .soon, "two week reminder")
+        try verify(cert("2027-01-02T11:30:00+08:00").state == .soon, "same day still active")
+        try verify(cert("2027-01-02T02:00:00Z").state == .expired, "exact expiration instant")
+        try verify(cert("0001-01-01T00:00:00Z").state == .unknown, "absent expiry is not valid")
+        try verify(cert("2027-02-01T00:00:00Z", "failed").state == .failed, "server error wins")
+        try verify(cert("", "pending").state == .pending, "pending without date")
+        try verify(AppSummary.description(["description":"English","shortDescZh":" 中文 "], chinese:true)=="中文","prefer localized store copy")
+        try verify(AppSummary.description(["description":"English","shortDescZh":" "], chinese:true)=="English","fallback to single description")
+        print("PASS: \(count) file/terminal/monitor/profile/catalog/certificate contracts (production Swift, no real host).")
     }
 }

@@ -151,12 +151,13 @@ import pathlib, plistlib
 app=pathlib.Path('out/Payload/MonoNative.app')
 info=plistlib.loads((app/'Info.plist').read_bytes())
 assert info.get('MinimumOSVersion','').split('.')[0]=='26',info.get('MinimumOSVersion')
+assert not any(k in info for k in ('MonoRevenueCatPublicKey','MonoUnlimitedProductIDs','MonoBetaURL'))
 assert info.get('CFBundleIdentifier'), 'Missing main target identifier'
 assert not list(app.rglob('Flutter.framework')), 'Flutter engine present in native package'
 assert not list(app.rglob('flutter_assets')), 'Flutter assets present in native package'
 deps=pathlib.Path('out/native-linkage.txt').read_text()
 assert 'Flutter.framework' not in deps
-for license in ('MonoDash-GPL.txt','RevenueCat-MIT.txt','SwiftTerm-LICENSE.txt','SwiftPackages-Notices.txt'):
+for license in ('MonoDash-GPL.txt','SwiftTerm-LICENSE.txt','SwiftPackages-Notices.txt'):
  assert list(app.rglob(license)), 'Missing third-party notice: '+license
 print('Verified device architecture (arm64), iOS 26 minimum, native target and bundled licenses.')
 PY_VERIFY_APP
