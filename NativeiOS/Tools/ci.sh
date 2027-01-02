@@ -25,8 +25,14 @@ generate_project() {
 # a new cold source build or a third-party downloader on every ephemeral Mac.
 if [[ -n "${GITHUB_ACTIONS:-}" ]] || ! command -v xcodegen >/dev/null; then
   local tools="$PWD/out/project-tools"; mkdir -p "$tools"
-  curl --proto '=https' --tlsv1.2 --connect-timeout 15 --retry 2 --max-time 100 -fsSL \
-    'https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip' -o "$tools/xcodegen.zip"
+  local url='https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip'
+  local download=(--proto '=https' --proto-redir '=https' --tlsv1.2 --max-time 100 -fsSL -o "$tools/xcodegen.zip")
+  # Some hosted Macs time out connecting to the GitHub release CDN.
+  # Give IPv4 a separate, bounded retry before failing the project step.
+  if ! curl "${download[@]}" --connect-timeout 15 --retry 1 "$url"; then
+    echo 'Retrying the pinned XcodeGen release over IPv4' >&2
+    curl "${download[@]}" --ipv4 --connect-timeout 30 --retry 2 --retry-max-time 100 "$url"
+  fi
   printf '%s  %s\n' '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b' "$tools/xcodegen.zip" | shasum -a 256 -c -
   /usr/bin/unzip -qo "$tools/xcodegen.zip" -d "$tools"
   export PATH="$tools/xcodegen/bin:$PATH"
