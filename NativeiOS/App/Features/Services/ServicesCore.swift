@@ -74,7 +74,7 @@ struct SvcEditor: View {
             VStack(alignment:.leading,spacing:8){
                 Text(f.title).font(.caption).foregroundStyle(.secondary)
                 TextField(f.title,text:b).textInputAutocapitalization(.never).autocorrectionDisabled().font(.system(.body,design:.monospaced)).accessibilityIdentifier("svc.field."+f.id)
-                NavigationLink{SvcRemotePathPicker(api:api,mode:mode,value:b)}label:{Label("浏览服务器路径",systemImage:"folder")}.accessibilityIdentifier("svc.path."+f.id)
+                NavigationLink{SvcRemotePathPicker(api:api,mode:mode,value:b)}label:{Label("浏览服务器路径",image: MonoIcon.folder.asset)}.accessibilityIdentifier("svc.path."+f.id)
             }
         case .remoteMounts(let api):
             NavigationLink{SvcRemoteMountsEditor(api:api,value:b)}label:{LabeledContent(f.title,value:SvcMountWire.count(b.wrappedValue).formatted())}
@@ -115,7 +115,7 @@ struct SvcJobEditor:View{
 struct SvcOptionLookup:View {
     let title:String,load:()async throws->[(String,String)],choose:(String)->Void
     @Environment(\.dismiss) private var dismiss
-    var body:some View{SvcFetch(load:{try await load()}){v in let options=v as? [(String,String)] ?? [];List{if options.isEmpty{ContentUnavailableView("没有可选项",systemImage:"tray")}else{ForEach(options.indices,id:\.self){i in Button(options[i].0){choose(options[i].1);dismiss()}}}}}.navigationTitle(title)}
+    var body:some View{SvcFetch(load:{try await load()}){v in let options=v as? [(String,String)] ?? [];List{if options.isEmpty{ContentUnavailableView("没有可选项",image: MonoIcon.tray.asset)}else{ForEach(options.indices,id:\.self){i in Button(options[i].0){choose(options[i].1);dismiss()}}}}}.navigationTitle(title)}
 }
 struct SvcAction:View {
     let title:String, detail:String, destructive:Bool, perform:() async throws -> Void
@@ -137,7 +137,7 @@ struct SvcFetch<Content:View>:View {
     init(load:@escaping () async throws -> Any,@ViewBuilder content:@escaping (Any)->Content){self.load=load;self.content=content}
     private func refresh()async{active=true;defer{active=false};do{let next=try await load();try Task.checkCancellation();value=next;error=nil}catch is CancellationError{}catch{self.error=error.localizedDescription}}
     var body:some View {
-        Group{ if let error {ContentUnavailableView{Label("加载失败",systemImage:"exclamationmark.triangle")}description:{Text(error)}actions:{Button("重试"){Task{await refresh()}}} }
+        Group{ if let error {ContentUnavailableView{Label("加载失败",image: MonoIcon.warning.asset)}description:{Text(error)}actions:{Button("重试"){Task{await refresh()}}} }
             else if let value {content(value)}else if active{ProgressView("正在加载")} }
         .task{await refresh()}.refreshable{await refresh()}
     }
@@ -189,7 +189,7 @@ struct SvcPaged<Detail:View>:View{
         if more { Button("加载更多") { Task { await fetch(page + 1) } }.disabled(busy) }
         if busy { ProgressView().frame(maxWidth: .infinity) }
         else if error == nil && rows.isEmpty {
-            ContentUnavailableView("没有结果", systemImage: "tray")
+            ContentUnavailableView("没有结果", image: MonoIcon.tray.asset)
         }
     }
 

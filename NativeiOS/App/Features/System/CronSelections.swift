@@ -18,7 +18,7 @@ struct SysTargetList:View{
         if let err{SysNotice(message:err){gen+=1}}
         if allowAll && query.isEmpty {selection(SysTargetChoice(id:"all",label:"全部网站"))}
         ForEach(shown){selection($0)}
-        if !busy && !more && shown.isEmpty && err==nil{ContentUnavailableView("没有匹配资源",systemImage:"magnifyingglass")}
+        if !busy && !more && shown.isEmpty && err==nil{ContentUnavailableView("没有匹配资源",image: MonoIcon.search.asset)}
         if busy{ProgressView()}
         if more && !busy{Button("载入下一页"){page+=1}}
         if !chosen.isEmpty {Section("当前选择"){ForEach(chosen,id:\.self){id in Text(options.first(where:{$0.id==id})?.label ?? id).foregroundStyle(.secondary)}}}
@@ -26,7 +26,7 @@ struct SysTargetList:View{
     func selection(_ x:SysTargetChoice)->some View{
         Button{var next=chosen;if !multiple{next=next==[x.id] ? []:[x.id]}else if next.contains(x.id){next.removeAll{$0==x.id}}else if x.id=="all"{next=["all"]}else{next.removeAll{$0=="all"};next.append(x.id)}
             ids=next.joined(separator:",")
-        }label:{HStack{Text(x.label).foregroundStyle(.primary);Spacer();if chosen.contains(x.id){Image(systemName:"checkmark").accessibilityLabel("已选择")}}}
+        }label:{HStack{Text(x.label).foregroundStyle(.primary);Spacer();if chosen.contains(x.id){MonoGlyph(.check, size: 16).accessibilityLabel("已选择")}}}
         .accessibilityAddTraits(chosen.contains(x.id) ? .isSelected:[])
     }
     @MainActor func load()async{

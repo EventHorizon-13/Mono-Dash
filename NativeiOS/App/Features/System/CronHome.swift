@@ -6,8 +6,8 @@ struct CronHome:View {
     @State private var adding=false
     var body:some View{SysPage(api:api,title:"计划任务",route:"cronjobs/search",filters:["info":"","orderBy":"createdAt","order":"descending"],searchKey:"info",generation:gen){r in NavigationLink{
         SysCronDetail(api:api,id:sysInt(r["id"]) ?? 0,changed:{gen+=1})
-    }label:{SysListLabel(title:sysText(r["name"]),detail:[sysText(r["type"]),sysText(r["spec"]),sysText(r["status"])].joined(separator:" · "),symbol:"calendar.badge.clock")}}
-    .toolbar{Button{adding=true}label:{Image(systemName:"plus")}.accessibilityLabel("新建计划任务")}
+    }label:{SysListLabel(title:sysText(r["name"]),detail:[sysText(r["type"]),sysText(r["spec"]),sysText(r["status"])].joined(separator:" · "),symbol: .cal)}}
+    .toolbar{Button{adding=true}label:{MonoGlyph(.plus, size: 21)}.accessibilityLabel("新建计划任务")}
     .sheet(isPresented:$adding){NavigationStack{SysCronForm(api:api,original:[:],changed:{gen+=1}).toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){adding=false}}}}}}
 }
 private struct SysCronDetail:View{
@@ -53,7 +53,7 @@ private struct SysCronRecords:View{
         Button("清除记录",role:.destructive){pending=SysConfirmation(title:"清除此任务的所有执行记录？",details:"不会删除本地或远程备份文件。"){
             _=try await sysPath("POST","cronjobs/records/clean",api,["cronjobID":id,"cleanData":false,"cleanRemoteData":false]);gen+=1
         }}
-    }label:{Image(systemName:"ellipsis.circle")}.accessibilityLabel("记录选项")}.sysActions($pending)}
+    }label:{MonoGlyph(.more, size: 21)}.accessibilityLabel("记录选项")}.sysActions($pending)}
 }
 private struct SysRecordText:View{
     let api:PanelAPI,id:Int

@@ -9,8 +9,8 @@ private enum PanelRoute:String, CaseIterable, Identifiable {
         case .apps:"应用商店"; case .certificates:"证书"; case .runtimes:"运行环境"; case .databases:"数据库"; case .terminal:"终端";case .supervisor:"进程守护";case .cron:"计划任务";case .backup:"备份账号";case .snapshots:"快照";case .panel:"面板设置";case .logs:"日志";case .firewall:"防火墙";case .process:"进程";case .ssh:"SSH";case .disks:"磁盘";case .toolbox:"工具箱"
         }
     }
-    var symbol:String {switch self{
-        case .apps:"square.grid.2x2";case .certificates:"checkmark.seal";case .runtimes:"shippingbox";case .databases:"cylinder";case .terminal:"terminal";case .supervisor:"waveform.path.ecg";case .cron:"clock";case .backup:"externaldrive";case .snapshots:"camera.viewfinder";case .panel:"switch.2";case .logs:"list.bullet.rectangle";case .firewall:"shield.lefthalf.filled";case .process:"cpu";case .ssh:"key.horizontal";case .disks:"internaldrive";case .toolbox:"wrench.adjustable"
+    var symbol: MonoIcon {switch self{
+        case .apps:.app;case .certificates:.shield;case .runtimes:.box;case .databases:.db;case .terminal:.terminal;case .supervisor:.wave;case .cron:.clock;case .backup:.disk;case .snapshots:.snap;case .panel:.tune;case .logs:.listBox;case .firewall:.shieldOutline;case .process:.cpu;case .ssh:.key;case .disks:.disk;case .toolbox:.tools
     }}
     @ViewBuilder func screen(_ api:PanelAPI)->some View {
         switch self {
@@ -38,11 +38,11 @@ struct PanelWorkspace:View {
     }
     var body:some View{
         TabView(selection:$tab){
-            Tab("概览",systemImage:"waveform.path.ecg",value:.overview){navigation{DashboardHome(api:api,isActive:tab == .overview)}}
-            Tab("网站",systemImage:"globe",value:.sites){navigation{WebsiteHome(api:api)}}
-            Tab("文件",systemImage:"folder",value:.files){navigation{FilesHome(api:api)}}
-            Tab("容器",systemImage:"shippingbox",value:.containers){navigation{ContainersHome(api:api)}}
-            Tab("更多",systemImage:"ellipsis",value:.more){
+            Tab("概览",image: MonoIcon.wave.asset,value:.overview){navigation{DashboardHome(api:api,isActive:tab == .overview)}}
+            Tab("网站",image: MonoIcon.globe.asset,value:.sites){navigation{WebsiteHome(api:api)}}
+            Tab("文件",image: MonoIcon.folder.asset,value:.files){navigation{FilesHome(api:api)}}
+            Tab("容器",image: MonoIcon.box.asset,value:.containers){navigation{ContainersHome(api:api)}}
+            Tab("更多",image: MonoIcon.more.asset,value:.more){
                 NavigationStack(path:$morePath) { more.toolbar { exitToolbar } }.tint(Color.monitorBlue)
             }
         }.tabBarMinimizeBehavior(.never).tint(Color.monitorRose)
@@ -54,7 +54,9 @@ struct PanelWorkspace:View {
     }
     @ToolbarContentBuilder private var exitToolbar:some ToolbarContent {
         ToolbarItem(placement:.topBarLeading) {
-            Button("切换服务器",systemImage:"chevron.left",action:exit).accessibilityIdentifier("workspace.exit")
+            Button("切换服务器",image: MonoIcon.back.resource,action:exit)
+                .tint(Color.monitorNavigation)
+                .accessibilityIdentifier("workspace.exit")
         }
     }
     @Environment(\.dynamicTypeSize) private var type

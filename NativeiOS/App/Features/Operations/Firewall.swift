@@ -67,7 +67,7 @@ struct FirewallHome: View {
         let pending = !opText(d, "lifecycleTaskID").isEmpty
         Section("访问规则") {
           if u && !ready {
-            Label("防火墙未就绪，先完成服务或规则链设置后刷新", systemImage: "shield.slash").foregroundStyle(.secondary)
+            Label("防火墙未就绪，先完成服务或规则链设置后刷新", image: MonoIcon.untrusted.asset).foregroundStyle(.secondary)
           } else if u {
             NavigationLink("规则列表") { OpRules(api: api, u: true, p: p, type: "port") }.disabled(pending)
           } else {
@@ -82,7 +82,7 @@ struct FirewallHome: View {
               try await fw.verified(u, "operate", ["operation": a.1, "withDockerRestart": false])
             }.disabled(pending)
           }
-          if pending { Label("已有服务操作任务，请查看日志并刷新", systemImage: "clock") }
+          if pending { Label("已有服务操作任务，请查看日志并刷新", image: MonoIcon.clock.asset) }
         }
         if ["iptables", "nftables"].contains(p) {
           Section("1PANEL_BASIC 规则链") {
@@ -139,7 +139,7 @@ struct OpTaskLog: View {
       }
       if !error.isEmpty { Text(error).foregroundStyle(.red) }
     }.navigationTitle("任务日志").toolbar {
-      Button("刷新", systemImage: "arrow.clockwise") { generation += 1 }
+      Button("刷新", image: MonoIcon.refresh.resource) { generation += 1 }
     }
     .task(id: generation) { await follow() }
   }
@@ -312,7 +312,7 @@ struct OpRuleDetail: View {
         }
       }
       if u && !cap.edit && !cap.adopt && !cap.managed && !cap.deleteBefore {
-        Label("此规则只读", systemImage: "lock")
+        Label("此规则只读", image: MonoIcon.lock.asset)
       }
     }.navigationTitle("规则详情")
   }

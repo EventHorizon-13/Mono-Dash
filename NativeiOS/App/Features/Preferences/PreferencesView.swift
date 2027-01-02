@@ -18,8 +18,8 @@ struct PreferencesView:View {
     var body:some View {
         List {
             Section {
-                NavigationLink { MonoLockSettings() } label: { PanelDestination(title:"应用锁",symbol:"lock.shield") }
-                NavigationLink { MonoSyncView(store:store) } label: { PanelDestination(title:"同步与迁移",symbol:"arrow.triangle.2.circlepath") }
+                NavigationLink { MonoLockSettings() } label: { PanelDestination(title:"应用锁",symbol: .shield) }
+                NavigationLink { MonoSyncView(store:store) } label: { PanelDestination(title:"同步与迁移",symbol: .refresh) }
             }
             Section("外观") {
                 Picker(selection:$appearance) {
@@ -27,30 +27,30 @@ struct PreferencesView:View {
                     Text("浅色").tag("light").accessibilityIdentifier("prefs.appearance.light")
                     Text("深色").tag("dark").accessibilityIdentifier("prefs.appearance.dark")
                 }
-                label: { PanelDestination(title:"显示模式",symbol:"circle.lefthalf.filled") }
+                label: { PanelDestination(title:"显示模式",symbol: .half) }
                 // Announce the actual choice on the collapsed native Picker.
                 .accessibilityValue(Text(LocalizedStringKey(appearance == "light" ? "浅色" : appearance == "dark" ? "深色" : "跟随系统")))
                 .accessibilityIdentifier("prefs.appearance.mode")
-                Picker(selection:$icon) {Text("默认").tag("default");Text("深色").tag("dark");Text("随外观变化").tag("adaptive")} label: { PanelDestination(title:"图标",symbol:"app.badge") }
-                Picker(selection:$style) {Text("简洁").tag("simple");Text("终端风格").tag("terminal")} label: { PanelDestination(title:"服务器卡片",symbol:"rectangle.grid.1x2") }
-                Picker(selection:$language) {Text("跟随系统").tag("");Text("简体中文").tag("zh-Hans");Text(verbatim:"English").tag("en")} label: { PanelDestination(title:"语言",symbol:"globe.asia.australia") }
+                Picker(selection:$icon) {Text("默认").tag("default");Text("深色").tag("dark");Text("随外观变化").tag("adaptive")} label: { PanelDestination(title:"图标",symbol: .app, tint: .monitorRose) }
+                Picker(selection:$style) {Text("简洁").tag("simple");Text("终端风格").tag("terminal")} label: { PanelDestination(title:"服务器卡片",symbol: .cards) }
+                Picker(selection:$language) {Text("跟随系统").tag("");Text("简体中文").tag("zh-Hans");Text(verbatim:"English").tag("en")} label: { PanelDestination(title:"语言",symbol: .globe) }
             }
             Section("网络与状态") {
-                Toggle(isOn:$refresh) { PanelDestination(title:"自动刷新服务器",symbol:"arrow.clockwise") }
-                if refresh { Stepper(value:$interval,in:1...300) { PanelDestination(title:"每 \(interval) 秒刷新",symbol:"clock.arrow.circlepath") } }
-                Stepper(value:$timeout,in:5...300) { PanelDestination(title:"请求超时：\(timeout) 秒",symbol:"timer") }
-                NavigationLink { HeadersEditor() } label: { PanelDestination(title:"自定义请求头",symbol:"network") }
-                Toggle(isOn:$live) { PanelDestination(title:"实时活动",symbol:"bolt.fill") }.onChange(of:live){ _,v in if !v { Task {await NativeActivity.clear()} }}
+                Toggle(isOn:$refresh) { PanelDestination(title:"自动刷新服务器",symbol: .refresh) }
+                if refresh { Stepper(value:$interval,in:1...300) { PanelDestination(title:"每 \(interval) 秒刷新",symbol: .clock) } }
+                Stepper(value:$timeout,in:5...300) { PanelDestination(title:"请求超时：\(timeout) 秒",symbol: .timer) }
+                NavigationLink { HeadersEditor() } label: { PanelDestination(title:"自定义请求头",symbol: .node) }
+                Toggle(isOn:$live) { PanelDestination(title:"实时活动",symbol: .live) }.onChange(of:live){ _,v in if !v { Task {await NativeActivity.clear()} }}
             }
             Section {
-                Toggle(isOn:$widgetHeaders) { PanelDestination(title:"允许小组件使用自定义请求头",symbol:"rectangle.3.group") }
+                Toggle(isOn:$widgetHeaders) { PanelDestination(title:"允许小组件使用自定义请求头",symbol: .app, tint: .monitorBlue) }
                     .disabled(!NativeWidgetBridge.available)
                 if !NativeWidgetBridge.available { Text("此安装未获得 Apple App Group，小组件无法读取服务器资料。").font(.footnote).foregroundStyle(.secondary) }
             } header:{Text("小组件")} footer:{Text("仅在你允许时，小组件才会通过分隔的共享钥匙串读取自定义请求头。这些请求头可能包含身份凭据。")}
             Section("支持") {
-                NavigationLink { CacheTools() } label: { PanelDestination(title:"缓存管理",symbol:"internaldrive") }
-                NavigationLink { MonoAbout() } label: { PanelDestination(title:"关于与许可证",symbol:"info.circle") }
-                Link(destination:URL(string:"https://github.com/EventHorizon-13/Mono-Dash/issues")!){ PanelDestination(title:"反馈问题",symbol:"bubble.left.and.bubble.right") }
+                NavigationLink { CacheTools() } label: { PanelDestination(title:"缓存管理",symbol: .disk) }
+                NavigationLink { MonoAbout() } label: { PanelDestination(title:"关于与许可证",symbol: .info) }
+                Link(destination:URL(string:"https://github.com/EventHorizon-13/Mono-Dash/issues")!){ PanelDestination(title:"反馈问题",symbol: .message) }
             }
         }
         .listStyle(.insetGrouped)
@@ -131,7 +131,7 @@ private struct MonoAbout:View {
             Section {LabeledContent("版本",value:(info["CFBundleShortVersionString"] as? String ?? "—") + " (" + (info["CFBundleVersion"] as? String ?? "—") + ")");Text("原生 iOS 客户端，基于 Mono Dash 的协议、组件与设计。")}
             Section("项目与帮助") {
                 Link("本分支源码",destination:URL(string:"https://github.com/EventHorizon-13/Mono-Dash/tree/ios26-native")!)
-                Button(copied ? "已复制仓库链接":"复制仓库链接",systemImage:"doc.on.doc"){
+                Button(copied ? "已复制仓库链接":"复制仓库链接",image: MonoIcon.copy.resource){
                     UIPasteboard.general.string="https://github.com/EventHorizon-13/Mono-Dash";copied=true
                 }
                 Link("Mono Dash 原项目",destination:URL(string:"https://github.com/nowubh/Mono-Dash")!)
@@ -162,7 +162,7 @@ private struct NativeLicenseLink: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding()
                 } else {
-                    ContentUnavailableView("未找到许可文本", systemImage: "doc.text")
+                    ContentUnavailableView("未找到许可文本", image: MonoIcon.doc.asset)
                 }
             }
             .navigationTitle(name)
@@ -201,8 +201,8 @@ private struct MonoSyncView:View {
                 }
             } footer:{Text("启动应用、修改服务器、回到前台或网络恢复时自动同步，并在前台每分钟重试。")}
             Section("迁移") {
-                Button("从文件导入",systemImage:"square.and.arrow.down"){importing=true}
-                Button("导出服务器资料",systemImage:"square.and.arrow.up"){do{doc=PortableProfiles(data:try sync.export(store));exporting=true}catch{report=error.localizedDescription}}
+                Button("从文件导入",image: MonoIcon.save.resource){importing=true}
+                Button("导出服务器资料",image: MonoIcon.share.resource){do{doc=PortableProfiles(data:try sync.export(store));exporting=true}catch{report=error.localizedDescription}}
                 Text("支持原版 WebDAV 的 data.json 和本地 servers.json。导出不含密钥、请求头、密码或购买记录。").font(.footnote).foregroundStyle(.secondary)
             }
             if let report {Text(report)}

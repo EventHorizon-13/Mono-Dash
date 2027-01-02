@@ -21,7 +21,7 @@ struct ServiceBackupRecord:View{
     @State private var message:String?
     var body:some View{List{SvcFacts(r,[("fileName","文件名"),("fileDir","位置"),("createdAt","创建时间"),("status","状态"),("message","说明"),("description","备注"),("accountName","账户")])
         NavigationLink("恢复此备份"){SvcEditor("恢复备份",[SvcField("secret","解密密码（未加密留空）",.secret)],confirm:"将以 \(SvcValues.text(r["fileName"])) 覆盖当前数据。"){v in var b=target.merging(v){_,n in n};let task=UUID().uuidString;b["file"]=(SvcValues.text(r["fileDir"]) as NSString).appendingPathComponent(SvcValues.text(r["fileName"]));b["taskID"]=task;b["downloadAccountID"]=SvcValues.int(r["downloadAccountID"]);if SvcValues.text(target["type"])=="app"{b["backupRecordID"]=SvcValues.int(r["id"]);b["timeout"]=1800};_=try await api.request("POST","/api/v2/backups/recover",body:b,query:["operateNode":"local"]);onTask(task)}}
-        if let local{ShareLink(item:local){Label("保存或分享下载的文件",systemImage:"square.and.arrow.up")}}else if busy{ProgressView(value:progress)}else{Button("下载到本机"){Task{await download()}}}
+        if let local{ShareLink(item:local){Label("保存或分享下载的文件",image: MonoIcon.share.asset)}}else if busy{ProgressView(value:progress)}else{Button("下载到本机"){Task{await download()}}}
         if let message{Text(message).foregroundStyle(.red)}
         SvcAction("删除这份备份",detail:SvcValues.text(r["fileName"]),destructive:true){_=try await api.request("POST","/api/v2/backups/record/del",body:["ids":[SvcValues.int(r["id"])],"node":"local"])}
     }.navigationTitle("备份详情").onDisappear{if let local {try? FileManager.default.removeItem(at:local);self.local=nil}}}

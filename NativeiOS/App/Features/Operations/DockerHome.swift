@@ -24,7 +24,7 @@ struct ContainersHome: View {
           OpEngine(api: api)
         } label: {
           HStack(spacing: 12) {
-            PanelSymbol(name: "shippingbox.fill", size: 46)
+            PanelSymbol(name: .box, size: 46)
             VStack(alignment: .leading, spacing: 4) {
               Text("Docker").font(.title3.bold())
               PanelStatus(title: active ? "运行中" : (opBool(docker, "isExist") ? "未运行" : "未安装"),
@@ -38,33 +38,33 @@ struct ContainersHome: View {
       if active {
         Section("工作负载") {
           NavigationLink { OpContainerList(api: api) } label: {
-            PanelDestination(title: "容器", symbol: "shippingbox")
+            PanelDestination(title: "容器", symbol: .box)
           }
           NavigationLink { OpComposeList(api: api) } label: {
-            PanelDestination(title: "编排", symbol: "square.3.layers.3d")
+            PanelDestination(title: "编排", symbol: .layers)
           }
           NavigationLink { OpTemplateList(api: api) } label: {
-            PanelDestination(title: "编排模板", symbol: "list.bullet.rectangle")
+            PanelDestination(title: "编排模板", symbol: .listBox)
           }
         }
         Section("资源") {
           NavigationLink { OpDockerOverview(api: api) } label: {
-            PanelDestination(title: "运行概览", symbol: "chart.xyaxis.line")
+            PanelDestination(title: "运行概览", symbol: .lineGraph)
           }
           NavigationLink { OpImages(api: api) } label: {
-            PanelDestination(title: "镜像", symbol: "square.stack.3d.up")
+            PanelDestination(title: "镜像", symbol: .stack)
           }
           NavigationLink { OpRepos(api: api) } label: {
-            PanelDestination(title: "镜像仓库", symbol: "tray.2")
+            PanelDestination(title: "镜像仓库", symbol: .tray)
           }
           NavigationLink { OpNetworks(api: api) } label: {
-            PanelDestination(title: "网络", symbol: "network")
+            PanelDestination(title: "网络", symbol: .node)
           }
           NavigationLink { OpVolumes(api: api) } label: {
-            PanelDestination(title: "存储卷", symbol: "externaldrive")
+            PanelDestination(title: "存储卷", symbol: .disk)
           }
           NavigationLink { OpDockerUsage(api: api) } label: {
-            PanelDestination(title: "用量与回收", symbol: "chart.pie")
+            PanelDestination(title: "用量与回收", symbol: .pie)
           }
         }
       }
@@ -322,7 +322,7 @@ struct OpDockerLog: View {
           .textSelection(.enabled)
         if !lines.isEmpty {
           ShareLink(item: lines.joined(separator: "\n")) {
-            Label("分享当前日志", systemImage: "square.and.arrow.up")
+            Label("分享当前日志", image: MonoIcon.share.asset)
           }
         }
       } header: {
@@ -339,7 +339,7 @@ struct OpDockerLog: View {
           query: ["operateNode": "local"])
       }
     }.navigationTitle("运行日志").toolbar {
-      Button("刷新", systemImage: "arrow.clockwise") { generation += 1 }
+      Button("刷新", image: MonoIcon.refresh.resource) { generation += 1 }
     }
     .task(id: "\(tail),\(since),\(stamp),\(follow),\(generation)") { await run() }
   }

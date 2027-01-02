@@ -25,7 +25,7 @@ struct ServerOverviewCard: View {
             header
             if let snapshot {
                 if let error = snapshot.error {
-                    Label(error, systemImage: "exclamationmark.triangle")
+                    Label(error, image: MonoIcon.warning.asset)
                         .font(.footnote).foregroundStyle(.secondary).lineLimit(3)
                 } else {
                     if terminal {
@@ -38,9 +38,9 @@ struct ServerOverviewCard: View {
                     gauges(snapshot)
                     VStack(spacing: 7) {
                         speedLine("网络", first: snapshot.speed.sent, second: snapshot.speed.received,
-                                  up: "arrow.up.right", down: "arrow.down.right")
+                                  up: .upRight, down: .downRight)
                         speedLine("I/O", first: snapshot.speed.written, second: snapshot.speed.read,
-                                  up: "arrow.up", down: "arrow.down")
+                                  up: .up, down: .down)
                     }
                     cpuStrip
                 }
@@ -58,7 +58,7 @@ struct ServerOverviewCard: View {
         return layout {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Image(systemName: "server.rack").foregroundStyle(accent)
+                    MonoGlyph(.server, size: 17).foregroundStyle(accent)
                     Text(server.name).lineLimit(type.isAccessibilitySize ? nil : 2)
                 }.font(.subheadline.weight(.semibold))
                 Text(server.baseURL.host() ?? server.baseURL.absoluteString)
@@ -68,13 +68,13 @@ struct ServerOverviewCard: View {
             if !type.isAccessibilitySize { Spacer(minLength: 0) }
             if let snapshot {
                 if snapshot.error != nil {
-                    Label("连接失败", systemImage: "exclamationmark.circle.fill")
+                    Label("连接失败", image: MonoIcon.error.asset)
                         .foregroundStyle(Color.monitorRose).font(.caption.weight(.medium))
                 } else {
                     HStack(spacing: 8) {
                         if let duration = snapshot.uptimeSeconds, duration >= 0 {
                             HStack(spacing: 3) {
-                                Image(systemName: "clock")
+                                MonoGlyph(.clock, size: 13)
                                 if duration >= 86_400 { Text("\(duration / 86_400) 天") }
                                 else if duration >= 3600 { Text("\(duration / 3600) 小时") }
                                 else { Text("\(duration / 60) 分钟") }
@@ -82,8 +82,7 @@ struct ServerOverviewCard: View {
                         }
                         if let ms = snapshot.latency {
                             HStack(spacing: 4) {
-                                Image(systemName: differentiate ? "checkmark.circle" : "circle.fill")
-                                    .font(differentiate ? .caption : .system(size: 5))
+                                MonoGlyph(differentiate ? .checked : .dot, size: differentiate ? 13 : 5)
                                 Text("\(ms) ms").fontWeight(.semibold)
                             }.padding(.horizontal, 7).padding(.vertical, 4)
                                 .foregroundStyle(Color.monitorJade)
@@ -124,17 +123,17 @@ struct ServerOverviewCard: View {
         }.frame(maxWidth: .infinity)
     }
     private func speedLine(_ label: LocalizedStringKey, first: Double?, second: Double?,
-                           up: String, down: String) -> some View {
+                           up: MonoIcon, down: MonoIcon) -> some View {
         let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 5))
             : AnyLayout(HStackLayout(spacing: 4))
         return layout {
             HStack(spacing: 4) {
-                Image(systemName: up).foregroundStyle(Color.monitorJade)
+                MonoGlyph(up, size: 14).foregroundStyle(Color.monitorJade)
                 Text(MonitorNumber.text(first, rate: true)).monospacedDigit()
             }.frame(maxWidth: .infinity, alignment: .leading)
             Text(label).foregroundStyle(.secondary).font(.caption2.weight(.medium))
             HStack(spacing: 4) {
-                Image(systemName: down).foregroundStyle(Color.monitorCyan)
+                MonoGlyph(down, size: 14).foregroundStyle(Color.monitorCyan)
                 Text(MonitorNumber.text(second, rate: true)).monospacedDigit()
             }.frame(maxWidth: .infinity, alignment: type.isAccessibilitySize ? .leading : .trailing)
         }.font(.system(.footnote, design: terminal ? .monospaced : .default, weight: .medium))

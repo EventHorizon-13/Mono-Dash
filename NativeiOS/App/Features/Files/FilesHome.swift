@@ -186,17 +186,17 @@ struct FilesHome: View {
             HStack(spacing: 12) {
                 if state.spec.path != "/" {
                     Button { try? state.openPath(FilePaths.parent(state.spec.path)) } label: {
-                        Image(systemName: "arrow.up").frame(width: 44, height: 44)
+                        MonoGlyph(.up, size: 19).frame(width: 44, height: 44)
                             .background(Color.monitorBlue.opacity(0.08), in: Circle())
                     }.accessibilityLabel("上一级")
                 }
                 Button { state.show(.path) } label: {
                     HStack(spacing: 9) {
-                        Image(systemName: "folder.fill").foregroundStyle(Color.monitorSpark)
+                        MonoGlyph(.folder, size: 20).foregroundStyle(Color.monitorSpark)
                         Text(state.spec.path).font(.system(.subheadline, design: .monospaced))
                             .lineLimit(2).truncationMode(.middle).foregroundStyle(.primary)
                         Spacer(minLength: 2)
-                        Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(.secondary)
+                        MonoGlyph(.chevronDown, size: 14).foregroundStyle(.secondary)
                     }.frame(minHeight: 44).contentShape(Rectangle())
                 }
             }.buttonStyle(.borderless)
@@ -213,7 +213,7 @@ struct FilesHome: View {
     private var directorySection:some View {
         Section {
             if state.loading && state.rows.isEmpty {ProgressView("正在读取目录…")}
-            if !state.loading && state.rows.isEmpty {ContentUnavailableView("没有文件",systemImage:"folder",description:Text("当前目录为空，或没有符合条件的文件。"))}
+            if !state.loading && state.rows.isEmpty {ContentUnavailableView("没有文件",image: MonoIcon.folder.asset,description:Text("当前目录为空，或没有符合条件的文件。"))}
             if state.grid {
                 LazyVGrid(columns:[GridItem(.adaptive(minimum:94),spacing:10)],spacing:16){ForEach(state.rows){f in gridTile(f)}}
                 .listRowInsets(EdgeInsets(top:12,leading:12,bottom:12,trailing:12))
@@ -225,19 +225,18 @@ struct FilesHome: View {
     }
     private func icon(_ file: PanelFile, grid: Bool) -> some View {
         let tint: Color
-        let symbol: String
+        let symbol: MonoIcon
         let ext = file.suffix
-        if file.directory { tint = .monitorSpark; symbol = "folder.fill" }
+        if file.directory { tint = .monitorSpark; symbol = .folder }
         else if file.symlink || file.special { tint = .secondary; symbol = file.symbol }
-        else if file.isImage { tint = .monitorViolet; symbol = "photo" }
+        else if file.isImage { tint = .monitorViolet; symbol = .photo }
         else if ["zip","7z","tgz","tar","gz","bz2","xz","rar"].contains(ext) {
-            tint = .monitorOchre; symbol = "doc.zipper"
+            tint = .monitorOchre; symbol = .zip
         } else if ["json","sh","yaml","yml","conf","py","js","toml","css","html"].contains(ext) {
-            tint = .monitorJade; symbol = "chevron.left.forwardslash.chevron.right"
-        } else if ext == "pdf" { tint = .red; symbol = "doc.richtext" }
+            tint = .monitorJade; symbol = .code
+        } else if ext == "pdf" { tint = .red; symbol = .doc }
         else { tint = .secondary; symbol = file.symbol }
-        return Image(systemName: symbol)
-            .font(.system(size: grid ? 43 : 27, weight: .medium))
+        return MonoGlyph(symbol, size: grid ? 46 : 29)
             .foregroundStyle(tint)
             .frame(width: grid ? 60 : 36, height: grid ? 52 : 42)
             .accessibilityHidden(true)
@@ -247,13 +246,13 @@ struct FilesHome: View {
             VStack(spacing:6){
                 icon(f, grid: true)
                 Text(f.name).font(.caption).foregroundStyle(.primary).lineLimit(2).multilineTextAlignment(.center)
-                if f.favorite>0{Image(systemName:"star.fill").font(.caption2).foregroundStyle(.orange)}
+                if f.favorite>0{MonoGlyph(.starOn, size: 13).foregroundStyle(.orange)}
             }.frame(maxWidth:.infinity).frame(minHeight:80).contentShape(Rectangle())
                 .overlay(alignment:.topTrailing){if state.editMode {selectionIcon(f)}}
         }.buttonStyle(.plain).accessibilityIdentifier("files.row."+f.path).contextMenu{fileMenu(f)}
     }
     private func selectionIcon(_ f:PanelFile)->some View {
-        Image(systemName:state.selection.contains(f.id) ? "checkmark.circle.fill":"circle").foregroundStyle(Color.accentColor)
+        MonoGlyph(state.selection.contains(f.id) ? .checked : .circle, size: 21).foregroundStyle(Color.accentColor)
     }
     private func listRow(_ f:PanelFile)->some View {
         let summary=[f.directory ? "" : f.sizeLabel,f.modified].filter{!$0.isEmpty}.joined(separator:" · ")
@@ -267,8 +266,8 @@ struct FilesHome: View {
                     if !summary.isEmpty { Text(summary).font(.footnote).foregroundStyle(.secondary) }
                 }
                 Spacer()
-                if f.favorite>0{Image(systemName:"star.fill").font(.caption).foregroundStyle(.orange)}
-                if f.directory{Image(systemName:"chevron.right").font(.caption).foregroundStyle(.tertiary)}
+                if f.favorite>0{MonoGlyph(.starOn, size: 13).foregroundStyle(.orange)}
+                if f.directory{MonoGlyph(.right, size: 14).foregroundStyle(.tertiary)}
             }
         }.accessibilityIdentifier("files.row."+f.path).contextMenu{fileMenu(f)}
     }
@@ -288,24 +287,24 @@ struct FilesHome: View {
     }
     private var optionsMenu:some View {
         Menu {
-            Button("上传文件",systemImage:"square.and.arrow.up"){importing=true}
-            Button("从相册上传",systemImage:"photo.on.rectangle"){pickingPhotos=true}
-            Button("新建",systemImage:"plus"){state.show(.create)}
-            Button("远程下载",systemImage:"arrow.down.to.line"){state.show(.remote)}
+            Button("上传文件",image: MonoIcon.share.resource){importing=true}
+            Button("从相册上传",image: MonoIcon.photo.resource){pickingPhotos=true}
+            Button("新建",image: MonoIcon.plus.resource){state.show(.create)}
+            Button("远程下载",image: MonoIcon.download.resource){state.show(.remote)}
             Divider()
-            Button("收藏",systemImage:"star"){state.show(.favorites)}
-            Button("已分享",systemImage:"person.2"){state.show(.shares)}
-            Button("回收站",systemImage:"trash"){state.show(.recycle)}
-            Button("下载与传输",systemImage:"arrow.down.circle"){state.show(.downloads)}
-            Button("在此处打开终端",systemImage:"terminal"){showingTerminal=true}
-            Button("刷新",systemImage:"arrow.clockwise"){Task{await state.load()}}
+            Button("收藏",image: MonoIcon.star.resource){state.show(.favorites)}
+            Button("已分享",image: MonoIcon.people.resource){state.show(.shares)}
+            Button("回收站",image: MonoIcon.trash.resource){state.show(.recycle)}
+            Button("下载与传输",image: MonoIcon.downward.resource){state.show(.downloads)}
+            Button("在此处打开终端",image: MonoIcon.terminal.resource){showingTerminal=true}
+            Button("刷新",image: MonoIcon.refresh.resource){Task{await state.load()}}
             Divider()
             Picker("排序",selection:$state.spec.sort){Text("名称").tag("name");Text("大小").tag("size");Text("修改时间").tag("modTime")}
             Picker("显示方式",selection:$state.grid){Text("列表").tag(false);Text("图标").tag(true)}
             Toggle("降序",isOn:$state.spec.descending)
             Toggle("显示隐藏文件",isOn:$state.spec.hidden)
             Toggle("搜索子目录",isOn:$state.spec.recursive)
-        }label:{Image(systemName:"ellipsis.circle").accessibilityLabel("文件选项")}
+        }label:{MonoGlyph(.more, size: 21).accessibilityLabel("文件选项")}
     }
     private func previewScreen(_ file:DownloadedPanelFile)->some View {
         NavigationStack{
@@ -330,25 +329,25 @@ struct FilesHome: View {
         Task {do {uploadDraft=try await FilePhotoStaging.prepare(picked,destination:destination)}catch{state.error=error.localizedDescription}}
     }
     @ViewBuilder private func multiMenu(_ files:[PanelFile])->some View {
-        if !files.isEmpty && files.allSatisfy({!$0.directory && !$0.special}) {Button(files.count>1 ? "分别下载":"下载",systemImage:"arrow.down"){state.downloadMany(files)}}
-        if !files.contains(where:{$0.special}) && (files.count > 1 || files.first?.directory == true) {Button("打包下载",systemImage:"arrow.down.doc"){state.show(.bundle,files)}}
-        Button("复制到",systemImage:"document.on.document"){state.show(.copy,files)}
-        Button("移动到",systemImage:"folder"){state.show(.move,files)}
-        if !files.contains(where:{$0.special}) {Button("压缩",systemImage:"archivebox"){state.show(.archive,files)}}
-        Button("修改权限",systemImage:"lock"){state.show(.permissions,files)}
-        Button("删除",systemImage:"trash",role:.destructive){Task {await state.askDelete(files)}}
+        if !files.isEmpty && files.allSatisfy({!$0.directory && !$0.special}) {Button(files.count>1 ? "分别下载":"下载",image: MonoIcon.down.resource){state.downloadMany(files)}}
+        if !files.contains(where:{$0.special}) && (files.count > 1 || files.first?.directory == true) {Button("打包下载",image: MonoIcon.downloadFile.resource){state.show(.bundle,files)}}
+        Button("复制到",image: MonoIcon.copy.resource){state.show(.copy,files)}
+        Button("移动到",image: MonoIcon.folder.resource){state.show(.move,files)}
+        if !files.contains(where:{$0.special}) {Button("压缩",image: MonoIcon.archive.resource){state.show(.archive,files)}}
+        Button("修改权限",image: MonoIcon.lock.resource){state.show(.permissions,files)}
+        Button("删除",image: MonoIcon.trash.resource,role:.destructive){Task {await state.askDelete(files)}}
     }
     @ViewBuilder private func fileMenu(_ f:PanelFile)->some View {
-        Button("复制路径",systemImage:"document.on.clipboard"){UIPasteboard.general.string=f.path}
-        Button("选择",systemImage:"checkmark.circle"){state.editMode=true;state.selection.insert(f.id)}
-        Button("信息",systemImage:"info.circle"){state.show(.details,[f])}
-        Button(f.favorite > 0 ? "取消收藏":"收藏",systemImage:"star"){Task {await state.favorite(f)}}
+        Button("复制路径",image: MonoIcon.clipboard.resource){UIPasteboard.general.string=f.path}
+        Button("选择",image: MonoIcon.checked.resource){state.editMode=true;state.selection.insert(f.id)}
+        Button("信息",image: MonoIcon.info.resource){state.show(.details,[f])}
+        Button(f.favorite > 0 ? "取消收藏":"收藏",image: MonoIcon.star.resource){Task {await state.favorite(f)}}
         if !f.directory {
-            if !f.special {Button("下载 / 预览",systemImage:"arrow.down"){state.startDownload(f)}}
-            if f.isText && f.size <= 2*1024*1024 {Button("编辑文本",systemImage:"pencil"){state.show(.edit,[f])}}
-            if ["zip","tar","gz","bz2","xz","tgz","7z","rar"].contains(f.suffix) {Button("解压",systemImage:"archivebox"){state.show(.extract,[f])}}
+            if !f.special {Button("下载 / 预览",image: MonoIcon.down.resource){state.startDownload(f)}}
+            if f.isText && f.size <= 2*1024*1024 {Button("编辑文本",image: MonoIcon.pencil.resource){state.show(.edit,[f])}}
+            if ["zip","tar","gz","bz2","xz","tgz","7z","rar"].contains(f.suffix) {Button("解压",image: MonoIcon.archive.resource){state.show(.extract,[f])}}
         }
-        Button("重命名",systemImage:"character.cursor.ibeam"){state.show(.rename,[f])}
-        if !f.directory {Button(f.share.isEmpty ? "分享链接":"管理分享",systemImage:"square.and.arrow.up"){state.show(.share,[f])}}; multiMenu([f])
+        Button("重命名",image: MonoIcon.rename.resource){state.show(.rename,[f])}
+        if !f.directory {Button(f.share.isEmpty ? "分享链接":"管理分享",image: MonoIcon.share.resource){state.show(.share,[f])}}; multiMenu([f])
     }
 }

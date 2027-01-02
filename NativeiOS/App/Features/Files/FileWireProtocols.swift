@@ -50,7 +50,6 @@ struct PanelFile: Identifiable, Hashable {
     var suffix: String { (name as NSString).pathExtension.lowercased() }
     var isText: Bool { !directory && !special && !isImage && (mime.hasPrefix("text/") || ["json","yaml","yml","toml","xml","conf","ini","md","txt","log","csv","sh","go","js","py","html","css","env","sql","swift","dockerfile","php"].contains(suffix) || ["dockerfile","makefile","authorized_keys"].contains(name.lowercased()) || name.hasPrefix(".")) }
     var isImage: Bool { !directory && !special && (mime.hasPrefix("image/") || ["jpg","jpeg","png","gif","webp","bmp","svg","ico"].contains(suffix)) }
-    var symbol: String { directory ? "folder" : special ? "hifispeaker" : symlink ? "link" : isImage ? "photo" : isText ? "doc.text" : "doc" }
     var sizeLabel: String { ByteCountFormatter.string(fromByteCount: size, countStyle: .file) }
 }
 struct FileSearchSpec: Equatable {

@@ -54,13 +54,13 @@ struct AppsHome:View{
             }.pickerStyle(.segmented)
             if !tag.isEmpty {
                 Button { tag = "" } label: {
-                    Label(tag, systemImage: "xmark.circle.fill").font(.subheadline)
+                    Label(tag, image: MonoIcon.cancel.asset).font(.subheadline)
                 }.buttonStyle(.borderless).accessibilityHint("清除筛选")
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             if installed, let dockerWarning {
                 NavigationLink { ContainersHome(api: api) } label: {
-                    Label(dockerWarning, systemImage: "exclamationmark.triangle").font(.footnote)
+                    Label(dockerWarning, image: MonoIcon.warning.asset).font(.footnote)
                         .foregroundStyle(.orange).frame(maxWidth: .infinity, alignment: .leading)
                 }.buttonStyle(.borderless)
             }
@@ -77,7 +77,7 @@ struct AppsHome:View{
         .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{
             NavigationLink("筛选标签"){SvcFetch(load:{try await api.request("GET",AppWire.root+"/tags")}){v in List{Button("全部"){tag=""};ForEach(Array(SvcValues.rows(v).enumerated()),id:\.offset){_,r in Button(SvcValues.first(r,["name","key"])){tag=SvcValues.text(r["key"])}}}}.navigationTitle("应用标签")}
             NavigationLink("商店设置"){StoreSettings(api:api)}
-        }label:{Image(systemName:"ellipsis").accessibilityLabel("更多")}}}
+        }label:{MonoGlyph(.more, size: 21).accessibilityLabel("更多")}}}
     }
 }
 struct StoreDetails:View{
@@ -271,18 +271,18 @@ private struct ServiceAppIcon: View {
     private var key: String { SvcValues.first(r, ["key","appKey","appName","name"]) }
     private var inline: String { (r["icon"] as? String) ?? (r["appIcon"] as? String) ?? "" }
     private var identity: String { "\(api.server.id):\(key):\(inline.hashValue)" }
-    private var style: (String?, Color) {
+    private var style: (MonoIcon?, Color) {
         let id = (key + " " + SvcValues.first(r, ["appName","name","type"])).lowercased()
         func has(_ parts: [String]) -> Bool { parts.contains { id.contains($0) } }
-        if has(["redis","memcached","valkey"]) { return ("square.stack.3d.up.fill", .monitorOchre) }
-        if has(["mysql","postgres","sqlite","mariadb","mongodb","database"]) { return ("cylinder.fill", .monitorViolet) }
-        if has(["maxkb","wiki","bookstack","outline"]) { return ("book.fill", .monitorJade) }
-        if has(["openresty","nginx","caddy","apache","traefik"]) { return ("globe", .monitorBlue) }
-        if has(["gateway","网关","proxy"]) { return ("arrow.triangle.branch", .monitorViolet) }
-        if has(["deepseek","ollama","openai","llm","dify","chat","agent"]) { return ("sparkles", .monitorViolet) }
-        if has(["cloud","drive","s3","minio","alist","openlist"]) { return ("cloud.fill", .monitorBlue) }
-        if has(["grafana","monitor","prometheus"]) { return ("chart.bar.fill", .monitorOchre) }
-        if has(["git","code"]) { return ("chevron.left.forwardslash.chevron.right", .monitorJade) }
+        if has(["redis","memcached","valkey"]) { return (.layers, .monitorOchre) }
+        if has(["mysql","postgres","sqlite","mariadb","mongodb","database"]) { return (.db, .monitorViolet) }
+        if has(["maxkb","wiki","bookstack","outline"]) { return (.book, .monitorJade) }
+        if has(["openresty","nginx","caddy","apache","traefik"]) { return (.globe, .monitorBlue) }
+        if has(["gateway","网关","proxy"]) { return (.split, .monitorViolet) }
+        if has(["deepseek","ollama","openai","llm","dify","chat","agent"]) { return (.stars, .monitorViolet) }
+        if has(["cloud","drive","s3","minio","alist","openlist"]) { return (.cloud, .monitorBlue) }
+        if has(["grafana","monitor","prometheus"]) { return (.bars, .monitorOchre) }
+        if has(["git","code"]) { return (.code, .monitorJade) }
         let colors: [Color] = [.monitorBlue, .monitorViolet, .monitorJade, .monitorOchre]
         let n = key.utf8.reduce(0) { ($0 * 31 + Int($1)) % 997 }
         return (nil, colors[n % colors.count])
@@ -296,7 +296,7 @@ private struct ServiceAppIcon: View {
             if let icon {
                 Image(uiImage: icon).resizable().scaledToFit().padding(4)
             } else if let symbol {
-                Image(systemName: symbol).font(.system(size: 24, weight: .medium)).foregroundStyle(color)
+                MonoGlyph(symbol, size: 26).foregroundStyle(color)
             } else {
                 Text(String(key.prefix(1)).uppercased()).font(.title2.weight(.semibold)).foregroundStyle(color)
             }

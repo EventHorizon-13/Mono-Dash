@@ -25,7 +25,7 @@ private struct SysSecretText:View{
 struct PanelHome:View {
     let api:PanelAPI
     var body:some View {List {
-        Section("控制面板"){NavigationLink{SysSettings(api:api,security:false)}label:{Label("面板设置",systemImage:"gearshape")};NavigationLink{SysSettings(api:api,security:true)}label:{Label("安全设置",systemImage:"lock.shield")}; NavigationLink{SysMemo(api:api)}label:{Label("备忘录",systemImage:"note.text")}}
+        Section("控制面板"){NavigationLink{SysSettings(api:api,security:false)}label:{Label("面板设置",image: MonoIcon.gear.asset)};NavigationLink{SysSettings(api:api,security:true)}label:{Label("安全设置",image: MonoIcon.shield.asset)}; NavigationLink{SysMemo(api:api)}label:{Label("备忘录",image: MonoIcon.doc.asset)}}
         Section("数据与通知"){NavigationLink("备份账号"){BackupHome(api:api)};NavigationLink("系统快照"){SnapshotHome(api:api)};NavigationLink("告警"){SysAlerts(api:api)}}
         Section("系统"){NavigationLink("API 接口"){SysPanelAPIInfo(api:api)};NavigationLink("关于 1Panel"){SysPanelAbout()};NavigationLink("关于主机"){SysInfoHome(api:api,title:"主机信息",method:"GET",route:"dashboard/base/os",fields:[("os","操作系统"),("platform","平台"),("platformFamily","发行版"),("platformVersion","版本"),("kernelVersion","内核"),("kernelArch","架构"),("hostname","主机名")])}}
     }.navigationTitle("面板")}
@@ -56,7 +56,7 @@ private struct SysSettings:View {
                     NavigationLink("HTTPS 证书信息"){SysInfoHome(api:api,title:"HTTPS 证书",method:"GET",route:"core/settings/ssl/info",fields:[("domain","域名"),("primaryDomain","主域名"),("dnsNames","域名"),("issuerName","签发者"),("notAfter","到期"),("expireDate","到期"),("type","类型"),("sslType","证书类型")])}
                 } header:{Text("HTTPS")} footer:{Text("开启 HTTPS 和安装证书请使用 1Panel 网页面板。")}
                 Section("安全策略"){ForEach(Array(specs.dropFirst(5).prefix(2))){settingRow($0)}}
-                Section{SysFacts(obj:values,keys:[("mfaStatus","双因素认证")]);Label("MFA 设置请使用网页面板",systemImage:"info.circle").foregroundStyle(.secondary)} header:{Text("双因素认证")}
+                Section{SysFacts(obj:values,keys:[("mfaStatus","双因素认证")]);Label("MFA 设置请使用网页面板",image: MonoIcon.info.asset).foregroundStyle(.secondary)} header:{Text("双因素认证")}
                 Section("其他"){if let response=specs.last{settingRow(response)}}
             }else{
                 Section("基本信息"){
@@ -160,9 +160,9 @@ private struct SysAlertNotifications:View {
     @State var rules:SysObject?
     @State var err:String?
     @State var gen=0
-    let channels=[("邮件通知（SMTP）","envelope"),("企业微信","message"),("钉钉","bell"),("飞书","paperplane"),("Bark","bell.badge")]
+    let channels: [(String, MonoIcon)] = [("邮件通知（SMTP）",.mail),("企业微信",.message),("钉钉",.bell),("飞书",.send),("Bark",.bell)]
     var body:some View{List{
-        Section{ForEach(channels.indices,id:\.self){i in Label(channels[i].0,systemImage:channels[i].1)}} header:{Text("通知方式")} footer:{Text("与上游移动客户端一致，这些通道的编辑和测试须在 1Panel 网页面板进行。")}
+        Section{ForEach(channels.indices,id:\.self){i in Label(channels[i].0,image: channels[i].1.asset)}} header:{Text("通知方式")} footer:{Text("与上游移动客户端一致，这些通道的编辑和测试须在 1Panel 网页面板进行。")}
         Section("现有配置"){if let err{SysNotice(message:err){gen+=1}}
             else if let rules{SysFacts(obj:rules,keys:[("type","方式"),("title","名称"),("status","状态"),("createdAt","创建时间")]);if rules.isEmpty{Text("当前未返回配置").foregroundStyle(.secondary)}}
             else{ProgressView()}

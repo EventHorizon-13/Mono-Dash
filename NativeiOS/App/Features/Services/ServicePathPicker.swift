@@ -57,20 +57,20 @@ struct SvcRemotePathPicker:View{
         List {
             Section("当前位置"){
                 Text(path).font(.footnote.monospaced()).textSelection(.enabled)
-                if path != "/" {Button{navigate(FilePaths.parent(path))}label:{Label("上一级",systemImage:"arrow.up")}}
+                if path != "/" {Button{navigate(FilePaths.parent(path))}label:{Label("上一级",image: MonoIcon.up.asset)}}
                 if mode.canSelectDirectory{Button("选取此目录"){choose(path)}.disabled(!ready)}
                 HStack{TextField("输入要浏览的目录",text:$jump).textInputAutocapitalization(.never).autocorrectionDisabled().font(.system(.footnote,design:.monospaced)).accessibilityIdentifier("svc.path.jump");Button("跳转"){commitJump()}.buttonStyle(.borderless)}
                 if let invalidJump{Text(invalidJump).foregroundStyle(.red).font(.footnote)}
             }
-            if let error{Section{Label(error,systemImage:"exclamationmark.triangle").foregroundStyle(.secondary);Button("重试"){reload()}}}
+            if let error{Section{Label(error,image: MonoIcon.warning.asset).foregroundStyle(.secondary);Button("重试"){reload()}}}
             if error==nil{
                 Section("文件与目录"){
                     ForEach(items){item in
                         if item.directory{
-                            Button{navigate(item.path)}label:{HStack{fileLabel(item);Spacer();Image(systemName:"chevron.right").font(.caption).foregroundStyle(.tertiary)}}
+                            Button{navigate(item.path)}label:{HStack{fileLabel(item);Spacer();MonoGlyph(.right, size: 14).foregroundStyle(.tertiary)}}
                                 .disabled(loading)
                         }else if mode.canSelectFile {
-                            Button{choose(item.path)}label:{HStack{fileLabel(item);Spacer();if item.path==value{Image(systemName:"checkmark")}}}.disabled(!ready || (mode == .files && item.special))
+                            Button{choose(item.path)}label:{HStack{fileLabel(item);Spacer();if item.path==value{MonoGlyph(.check, size: 16)}}}.disabled(!ready || (mode == .files && item.special))
                         }
                     }
                     if items.count<total{Button("载入更多"){page+=1}.disabled(loading || loadedPath != path)}
@@ -79,12 +79,12 @@ struct SvcRemotePathPicker:View{
                 }
             }
         }.navigationTitle(mode.title).navigationBarTitleDisplayMode(.inline)
-        .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{Toggle("显示隐藏项目",isOn:$hidden);Button("刷新",systemImage:"arrow.clockwise"){reload()};Button("返回根目录"){navigate("/")}}label:{Image(systemName:"ellipsis.circle")}.accessibilityLabel("目录选项")}}
+        .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{Toggle("显示隐藏项目",isOn:$hidden);Button("刷新",image: MonoIcon.refresh.resource){reload()};Button("返回根目录"){navigate("/")}}label:{MonoGlyph(.more, size: 21)}.accessibilityLabel("目录选项")}}
         .task(id:key){let requestedKey=key;await load(requestedKey)}
         .onChange(of:hidden){_,_ in reload()}
     }
     private func fileLabel(_ item:PanelFile)->some View{VStack(alignment:.leading,spacing:2){
-        Label(item.name,systemImage:item.symbol).foregroundStyle(.primary)
+        Label(item.name,image: item.symbol.asset).foregroundStyle(.primary)
         if !item.mode.isEmpty || !item.user.isEmpty{Text([item.mode,item.user,item.group].filter{!$0.isEmpty}.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary)}
     }}
     private func choose(_ path:String) {
@@ -154,11 +154,11 @@ struct SvcRemoteMountsEditor:View {
             if let error{Section{Text(error).foregroundStyle(.red)}}
             ForEach($rows){$row in Section("挂载"){
                 TextField("服务器路径",text:$row.source).textInputAutocapitalization(.never).autocorrectionDisabled()
-                NavigationLink{SvcRemotePathPicker(api:api,mode:.both,value:$row.source)}label:{Label("浏览服务器路径",systemImage:"folder")}
+                NavigationLink{SvcRemotePathPicker(api:api,mode:.both,value:$row.source)}label:{Label("浏览服务器路径",image: MonoIcon.folder.asset)}
                 TextField("容器中的绝对路径",text:$row.target).textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button("移除此挂载",role:.destructive){let id=row.id;rows.removeAll{$0.id==id}}
             }}
-            Button("添加挂载",systemImage:"plus"){rows.append(SvcMountRow(source:"",target:""))}
+            Button("添加挂载",image: MonoIcon.plus.resource){rows.append(SvcMountRow(source:"",target:""))}
         }.navigationTitle("路径挂载").navigationBarTitleDisplayMode(.inline)
         .toolbar{ToolbarItem(placement:.confirmationAction){Button("完成"){do{value=try SvcMountWire.encode(rows);dismiss()}catch{self.error=error.localizedDescription}}}}
     }

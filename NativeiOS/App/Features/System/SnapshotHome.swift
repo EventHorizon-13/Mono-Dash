@@ -4,8 +4,8 @@ import SwiftUI
 struct SnapshotHome:View {
     let api:PanelAPI;@State private var gen=0
     @State private var mode:SysSnapshotMode?
-    var body:some View{SysPage(api:api,title:"系统快照",route:"settings/snapshot/search",filters:["info":"","orderBy":"createdAt","order":"null"],searchKey:"info",generation:gen){r in NavigationLink {SysSnapshotDetail(api:api,row:r,changed:{gen+=1})}label:{SysListLabel(title:sysText(r["name"]),detail:"\(sysText(r["status"])) · \(sysText(r["createdAt"]))",symbol:"clock.arrow.circlepath")}}
-    .toolbar{Menu{Button("创建快照"){mode = .create};Button("同步已有快照"){mode = .sync}}label:{Image(systemName:"plus")}.accessibilityLabel("快照选项")}
+    var body:some View{SysPage(api:api,title:"系统快照",route:"settings/snapshot/search",filters:["info":"","orderBy":"createdAt","order":"null"],searchKey:"info",generation:gen){r in NavigationLink {SysSnapshotDetail(api:api,row:r,changed:{gen+=1})}label:{SysListLabel(title:sysText(r["name"]),detail:"\(sysText(r["status"])) · \(sysText(r["createdAt"]))",symbol: .clock)}}
+    .toolbar{Menu{Button("创建快照"){mode = .create};Button("同步已有快照"){mode = .sync}}label:{MonoGlyph(.plus, size: 21)}.accessibilityLabel("快照选项")}
     .sheet(item:$mode){m in NavigationStack{SysSnapshotForm(api:api,mode:m,changed:{gen+=1}).toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){mode=nil}}}}}}
 }
 enum SysSnapshotMode:String,Identifiable{case create,sync;var id:String{rawValue}}

@@ -103,10 +103,10 @@ struct MonoPrivacyGate<Content: View>: View {
             // Remove the root on lock rather than just paint over presented UIKit sheets.
             if lock.locked {
                 VStack(spacing: 18) {
-                    Image(systemName: "lock.shield").font(.largeTitle).foregroundStyle(.secondary)
+                    MonoGlyph(.shield, size: 36).foregroundStyle(.secondary)
                     Text("Mono Dash 已锁定").font(.title2.bold())
                     SecureField("六位应用密码", text: $pin).textFieldStyle(.roundedBorder).keyboardType(.numberPad)
-                        .overlay { if hiddenCount && !pin.isEmpty { RoundedRectangle(cornerRadius: 7).fill(Color(uiColor:.secondarySystemBackground)).overlay { Image(systemName:"lock.fill").foregroundStyle(.secondary) }.allowsHitTesting(false).accessibilityHidden(true) } }
+                        .overlay { if hiddenCount && !pin.isEmpty { RoundedRectangle(cornerRadius: 7).fill(Color(uiColor:.secondarySystemBackground)).overlay { MonoGlyph(.lock, size: 19).foregroundStyle(.secondary) }.allowsHitTesting(false).accessibilityHidden(true) } }
                         .overlay(alignment:.trailing) {
                             if misleading && !pin.isEmpty {Circle().fill(feedbackColor).frame(width:9,height:9).padding(.trailing,12).allowsHitTesting(false).accessibilityHidden(true)}
                         }
@@ -118,13 +118,13 @@ struct MonoPrivacyGate<Content: View>: View {
                         }
                     if misleading {Button("解锁"){lock.unlock(pin);pin=""}.buttonStyle(.glassProminent).disabled(pin.count != 6)}
                     if UserDefaults.standard.bool(forKey: "mono.lock.bio"), lock.biometricAvailable {
-                        Button("使用生物识别解锁", systemImage: "faceid") { Task { await lock.bio() } }
+                        Button("使用生物识别解锁", image: MonoIcon.face.resource) { Task { await lock.bio() } }
                     }
                     if let note = lock.notice { Text(note).font(.footnote).foregroundStyle(.secondary) }
                 }
             } else { content() }
             if lock.enabled, phase != .active {
-                Color(uiColor: .systemBackground).ignoresSafeArea().overlay(Image(systemName: "lock.fill").foregroundStyle(.secondary))
+                Color(uiColor: .systemBackground).ignoresSafeArea().overlay(MonoGlyph(.lock, size: 19).foregroundStyle(.secondary))
             }
         }
         .environment(\.locale, language.isEmpty ? .autoupdatingCurrent : Locale(identifier: language))

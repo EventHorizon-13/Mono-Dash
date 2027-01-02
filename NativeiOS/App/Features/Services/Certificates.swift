@@ -32,7 +32,7 @@ struct SSLHome:View{
             if tab=="ssl"{NavigationLink("申请证书"){SSLCertEditor(api:api,d:[:])};NavigationLink("粘贴 PEM 证书"){SSLUpload(api:api,mode:"paste")};NavigationLink("读取服务器证书"){SSLUpload(api:api,mode:"local")};NavigationLink("从“文件”导入"){SSLImportFiles(api:api)}}
             if tab=="dns"{ForEach(SSLWire.providerFields.keys.sorted(),id:\.self){p in NavigationLink(p){SSLAccountEditor(api:api,kind:"dns",provider:p,r:[:])}}}
             if tab=="ca" || tab=="acme"{NavigationLink("新建账户"){SSLAccountEditor(api:api,kind:tab,provider:"",r:[:])}}
-        }label:{Image(systemName:"plus").accessibilityLabel("添加")}}}
+        }label:{MonoGlyph(.plus, size: 21).accessibilityLabel("添加")}}}
     }
 }
 struct SSLCertEditor:View{
@@ -136,7 +136,7 @@ struct SSLSaveArchive:View{
     @State private var busy=false
     @State private var error:String?
     var body:some View {
-        Button{confirm=true}label:{if busy{ProgressView("准备证书包")}else{Label("导出证书文件",systemImage:"square.and.arrow.up")}}.disabled(busy)
+        Button{confirm=true}label:{if busy{ProgressView("准备证书包")}else{Label("导出证书文件",image: MonoIcon.share.asset)}}.disabled(busy)
         .confirmationDialog("导出证书文件",isPresented:$confirm){Button("导出"){Task{await export()}};Button("取消",role:.cancel){}}message:{Text("导出包可能含私钥。请只存放在您信任的位置。")}
         .fileExporter(isPresented:$exporting,document:document,contentType:.zip,defaultFilename:"\(ca ? "ca":"certificate")-\(id).zip"){result in document=nil;if case .failure(let e)=result{error=e.localizedDescription}}
         .alert("导出失败",isPresented:Binding(get:{error != nil},set:{if !$0{error=nil}})){Button("好"){error=nil}}message:{Text(error ?? "")}
@@ -158,8 +158,7 @@ private struct CredentialRow: View {
             }
         } else {
             HStack(spacing: 12) {
-                Image(systemName: tab == "dns" ? "globe" : (tab == "acme" ? "person.crop.circle" : "seal"))
-                    .font(.title2).foregroundStyle(tab == "dns" ? Color.monitorBlue : Color.monitorViolet)
+                MonoGlyph(tab == "dns" ? .globe : (tab == "acme" ? .person : .seal), size: 25).foregroundStyle(tab == "dns" ? Color.monitorBlue : Color.monitorViolet)
                     .frame(width: 28).accessibilityHidden(true)
                 SvcRow(item, headline: ["name","email","commonName"], sub: ["type","keyType"])
             }
@@ -173,16 +172,16 @@ private struct CertificateSummary: View {
     var now = Date()
     @Environment(\.dynamicTypeSize) private var size
 
-    private func appearance(_ record: CertificateValidity) -> (String, Color, String) {
+    private func appearance(_ record: CertificateValidity) -> (MonoIcon, Color, String) {
         switch record.state {
-        case .valid: return ("checkmark.shield.fill", .monitorJade, String(localized: "有效"))
-        case .soon: return ("clock.badge.exclamationmark", .monitorOchre, String(localized: "即将到期"))
-        case .expired: return ("exclamationmark.shield.fill", .red, String(localized: "已过期"))
-        case .failed: return ("xmark.shield.fill", .red, String(localized: "证书异常"))
-        case .pending: return ("clock", .monitorBlue, String(localized: "处理中"))
+        case .valid: return (.shield, .monitorJade, String(localized: "有效"))
+        case .soon: return (.warn, .monitorOchre, String(localized: "即将到期"))
+        case .expired: return (.shieldWarning, .red, String(localized: "已过期"))
+        case .failed: return (.untrusted, .red, String(localized: "证书异常"))
+        case .pending: return (.clock, .monitorBlue, String(localized: "处理中"))
         case .unknown:
             let status = record.expiration == nil ? String(localized: "到期日未知") : record.rawStatus
-            return ("shield", .secondary, status.isEmpty ? String(localized: "状态未知") : status)
+            return (.shieldOutline, .secondary, status.isEmpty ? String(localized: "状态未知") : status)
         }
     }
 
@@ -204,7 +203,7 @@ private struct CertificateSummary: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 5))
             : AnyLayout(HStackLayout(alignment: .center, spacing: 8))
         HStack(spacing: 12) {
-            Image(systemName: symbol).font(.title2).foregroundStyle(ink).frame(width: 28)
+            MonoGlyph(symbol, size: 25).foregroundStyle(ink).frame(width: 28)
                 .accessibilityHidden(true)
             layout {
                 VStack(alignment: .leading, spacing: 5) {

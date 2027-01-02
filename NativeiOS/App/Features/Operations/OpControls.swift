@@ -87,7 +87,7 @@ struct OpForm: View {
       }
       if submitted {
         Section {
-          Label("请求已被面板接受", systemImage: "checkmark.circle")
+          Label("请求已被面板接受", image: MonoIcon.checked.asset)
           if !result.isEmpty { Text(result).textSelection(.enabled) }
           if let receipt {
             NavigationLink("查看任务进度和日志") {
@@ -139,7 +139,7 @@ struct OpForm: View {
         if folders { OpDirectoryBrowser(api: api, value: value) }
         else { SysRemotePathPicker(api: api, foldersOnly: false, multi: false, value: value) }
       } label: {
-        Label(folders ? "浏览服务器目录" : "浏览服务器文件", systemImage: "folder")
+        Label(folders ? "浏览服务器目录" : "浏览服务器文件", image: MonoIcon.folder.asset)
       }
     }
   }
@@ -153,13 +153,13 @@ struct OpForm: View {
           get: { OpServerPathSelection.pickerValue(value.wrappedValue) },
           set: { value.wrappedValue = OpServerPathSelection.applyingPicker($0, to: value.wrappedValue) }
         ))
-      } label: { Label("批量选择服务器文件", systemImage: "checklist") }
+      } label: { Label("批量选择服务器文件", image: MonoIcon.checklist.asset) }
       NavigationLink {
         SysRemotePathPicker(api: api, foldersOnly: false, multi: false, value: Binding(
           get: { "" },
           set: { value.wrappedValue = OpServerPathSelection.adding($0, to: value.wrappedValue) }
         ))
-      } label: { Label("追加单个服务器文件", systemImage: "doc.badge.plus") }
+      } label: { Label("追加单个服务器文件", image: MonoIcon.newFile.asset) }
       Text("也可手动输入完整路径，每行一项。文件名中有逗号时用“追加单个文件”。").font(.caption).foregroundStyle(.secondary)
     }
   }
@@ -201,7 +201,7 @@ struct OpForm: View {
             }
           }
         }
-        Button("添加" + f.title, systemImage: "plus") {
+        Button("添加" + f.title, image: MonoIcon.plus.resource) {
           var a = rows
           var row: OpMap = [:]
           for p in parts { row[p.id] = p.choices.first ?? "" }
@@ -416,14 +416,14 @@ struct OpRecords<Detail: View, Tools: View>: View {
       if !notices.isEmpty {
         Section("面板提示") {
           ForEach(notices, id: \.self) { notice in
-            Label(notice, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.secondary)
+            Label(notice, image: MonoIcon.warning.asset).font(.caption).foregroundStyle(.secondary)
           }
         }
       }
       Section {
         if busy { ProgressView() }
         if !pollNotice.isEmpty {
-          Label(pollNotice, systemImage: "exclamationmark.triangle")
+          Label(pollNotice, image: MonoIcon.warning.asset)
             .font(.caption).foregroundStyle(.secondary)
         }
         if !err.isEmpty {
@@ -439,7 +439,7 @@ struct OpRecords<Detail: View, Tools: View>: View {
               if !selected.insert(i).inserted { selected.remove(i) }
             } label: {
               HStack {
-                Image(systemName: selected.contains(i) ? "checkmark.circle.fill" : "circle")
+                MonoGlyph(selected.contains(i) ? .checked : .circle, size: 20)
                 rowLabel(row)
               }
             }

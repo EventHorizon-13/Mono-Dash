@@ -4,14 +4,14 @@ import SwiftUI
 struct ToolboxHome:View {
     let api:PanelAPI
     var body:some View { List {
-        Section("主机") { entry("设备信息","cpu","POST","toolbox/device/base",[("hostname","主机名"),("user","用户"),("timeZone","时区"),("localTime","本地时间"),("dns","DNS")])
-            NavigationLink { SysUsers(api:api) } label:{ Label("系统用户",systemImage:"person.2") }
-            NavigationLink { SysScan(api:api) } label:{Label("缓存扫描",systemImage:"magnifyingglass")}}
-        Section("服务") { entry("Fail2ban","shield","GET","toolbox/fail2ban/base",serviceFields+[("port","端口")]); entry("FTP","square.and.arrow.up","GET","toolbox/ftp/base",serviceFields); entry("ClamAV","checkmark.shield","POST","toolbox/clam/base",serviceFields+[("freshIsExist","病毒库服务已安装"),("freshIsActive","病毒库服务运行中"),("freshVersion","病毒库版本")]) }
+        Section("主机") { entry("设备信息",.cpu,"POST","toolbox/device/base",[("hostname","主机名"),("user","用户"),("timeZone","时区"),("localTime","本地时间"),("dns","DNS")])
+            NavigationLink { SysUsers(api:api) } label:{ Label("系统用户",image: MonoIcon.people.asset) }
+            NavigationLink { SysScan(api:api) } label:{Label("缓存扫描",image: MonoIcon.search.asset)}}
+        Section("服务") { entry("Fail2ban",.shieldOutline,"GET","toolbox/fail2ban/base",serviceFields+[("port","端口")]); entry("FTP",.share,"GET","toolbox/ftp/base",serviceFields); entry("ClamAV",.shield,"POST","toolbox/clam/base",serviceFields+[("freshIsExist","病毒库服务已安装"),("freshIsActive","病毒库服务运行中"),("freshVersion","病毒库版本")]) }
     }.navigationTitle("工具箱") }
     private var serviceFields:[(String,String)] { [("isExist","已安装"),("isActive","运行中"),("isEnable","已启用"),("version","版本")] }
-    private func entry(_ title:String,_ icon:String,_ method:String,_ route:String,_ fields:[(String,String)]) -> some View {
-        NavigationLink { SysInfoHome(api:api,title:title,method:method,route:route,fields:fields) } label:{ Label(title,systemImage:icon) }
+    private func entry(_ title:String,_ icon:MonoIcon,_ method:String,_ route:String,_ fields:[(String,String)]) -> some View {
+        NavigationLink { SysInfoHome(api:api,title:title,method:method,route:route,fields:fields) } label:{ Label(title,image: icon.asset) }
     }
 }
 struct SysInfoHome:View {
@@ -38,7 +38,7 @@ private struct SysScan:View {
     var body:some View {List { if let err {SysNotice(message:err){gen+=1}}
         if let data {
             let keys=data.keys.sorted().filter{ !(data[$0] as? [SysObject] ?? []).isEmpty }
-            if keys.isEmpty { ContentUnavailableView("没有可清理项",systemImage:"checkmark.circle") }
+            if keys.isEmpty { ContentUnavailableView("没有可清理项",image: MonoIcon.checked.asset) }
             ForEach(keys,id:\.self){key in Section(names[key] ?? key){ let arr=data[key] as? [SysObject] ?? []; ForEach(arr.indices,id:\.self){i in LabeledContent(sysText(arr[i]["label"] ?? arr[i]["name"]),value:sysBytes(arr[i]["size"])) }} }
         } else if err==nil{ProgressView("正在扫描…")}
     }.navigationTitle("缓存扫描").toolbar{Button("重新扫描"){gen+=1}}.task(id:gen){do{data=try sysObj(await sysPath("POST","toolbox/scan",api,[:]));err=nil}catch{if !Task.isCancelled{err=error.localizedDescription}}} }
@@ -85,7 +85,7 @@ struct SysLogList:View {
                     guard let path=o as? String,!path.isEmpty else{throw SysError.shape};exported=path
                 }
             }}
-        } label:{Image(systemName:"ellipsis.circle")}.accessibilityLabel("日志选项") }
+        } label:{MonoGlyph(.more, size: 21)}.accessibilityLabel("日志选项") }
         .sysActions($pending).sheet(isPresented:Binding(get:{exported != nil},set:{if !$0{exported=nil}})){NavigationStack{Form{LabeledContent("服务器路径"){Text(exported ?? "").textSelection(.enabled)}}.navigationTitle("导出完成").toolbar{Button("完成"){exported=nil}}}}
     }
 }
@@ -96,7 +96,7 @@ private struct SysSystemLog:View {
     @State var err:String?
     @State var gen=0
     var body:some View{List{Picker("组件",selection:$core){Text("Agent").tag(false);Text("Core").tag(true)}.pickerStyle(.segmented)
-        if let err{SysNotice(message:err){gen+=1}}; if let files{if files.isEmpty{ContentUnavailableView("没有日志文件",systemImage:"doc.text")}; ForEach(files,id:\.self){ f in NavigationLink(f){SysLogContent(api:api,type:"system",name:core ? "Core-"+f:f,taskID:"")} }}else if err==nil{ProgressView()}
+        if let err{SysNotice(message:err){gen+=1}}; if let files{if files.isEmpty{ContentUnavailableView("没有日志文件",image: MonoIcon.doc.asset)}; ForEach(files,id:\.self){ f in NavigationLink(f){SysLogContent(api:api,type:"system",name:core ? "Core-"+f:f,taskID:"")} }}else if err==nil{ProgressView()}
     }.navigationTitle("系统日志").task(id:gen){do{guard let a=try await sysPath("GET","logs/system/files",api) as? [String] else{throw SysError.shape}; files=a;err=nil}catch{if !Task.isCancelled{err=error.localizedDescription}}}}
 }
 struct SysLogContent:View {
@@ -118,11 +118,11 @@ struct SysLogContent:View {
             if let err{SysNotice(message:err){gen+=1}}
             if let content{Text(content.isEmpty ? "此页没有内容":content).font(.footnote.monospaced()).textSelection(.enabled)}
             else if err==nil{ProgressView()}
-            if let shareURL{Section{ShareLink(item:shareURL){Label("分享日志文件",systemImage:"square.and.arrow.up")}}footer:{Text("日志可能包含服务器敏感信息，分享前请检查。")}}
+            if let shareURL{Section{ShareLink(item:shareURL){Label("分享日志文件",image: MonoIcon.share.asset)}}footer:{Text("日志可能包含服务器敏感信息，分享前请检查。")}}
         }.navigationTitle("日志内容").toolbar{Menu{
             Button("刷新"){gen+=1}
             Button("准备导出日志文件"){do{try prepareShare()}catch{err=error.localizedDescription}}.disabled(content?.isEmpty != false)
-        }label:{Image(systemName:"ellipsis.circle")}.accessibilityLabel("日志操作")}
+        }label:{MonoGlyph(.more, size: 21)}.accessibilityLabel("日志操作")}
         .task(id:"\(gen)-\(page)-\(latest)-\(phase == .active)"){
             guard phase == .active else{return}
             do{

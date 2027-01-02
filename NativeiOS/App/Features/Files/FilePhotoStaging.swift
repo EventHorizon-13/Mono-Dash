@@ -59,7 +59,7 @@ struct FileUploadConfirm:View {
         NavigationStack {
             List {
                 Section("上传到"){Text(draft.destination).font(.subheadline.monospaced())}
-                Section("准备上传"){ForEach(draft.urls,id:\.self){url in Label(url.lastPathComponent,systemImage:"doc")}}
+                Section("准备上传"){ForEach(draft.urls,id:\.self){url in Label(url.lastPathComponent,image: MonoIcon.file.asset)}}
                 Section {
                     Toggle("覆盖同名文件",isOn:$overwrite)
                 }footer:{Text(overwrite ? "将替换服务器上指定目录的同名文件。":"如果已存在同名文件，本次传输不会覆盖。")}

@@ -53,8 +53,7 @@ private struct EmptyLibrary: View {
     var body: some View {
         ContentUnavailableView {
             VStack(spacing: 24) {
-                Image(systemName: "waveform.path.ecg")
-                    .font(.system(size: 42, weight: .medium)).foregroundStyle(Color.monitorSpark)
+                MonoGlyph(.wave, size: 46).foregroundStyle(Color.monitorSpark)
                     .accessibilityHidden(true)
                 Text("添加第一台服务器").font(.title2.bold())
             }
@@ -62,7 +61,7 @@ private struct EmptyLibrary: View {
             Text("连接自己的 1Panel，查看主机状态并管理服务。")
         } actions: {
             Button(action: add) {
-                Label("连接面板", systemImage: "plus").font(.headline).padding(.horizontal, 16)
+                Label("连接面板", image: MonoIcon.plus.asset).font(.headline).padding(.horizontal, 16)
             }
             .buttonStyle(.glassProminent).controlSize(.large)
             .accessibilityIdentifier("empty.add")
@@ -91,7 +90,7 @@ private struct ProfileLibrary:View {
     var token:String { "\(active)|\(phase == .active)|\(polling)|\(interval)|" + store.servers.map{"\($0.id)\($0.baseURL)"}.joined(separator:";") }
     var body:some View {
         List {
-            if let failure = store.loadError { Section{Label(failure,systemImage:"exclamationmark.triangle") } }
+            if let failure = store.loadError { Section{Label(failure,image: MonoIcon.warning.asset) } }
             if !store.servers.isEmpty {
                 Section {
                     ForEach(shown){ entry in
@@ -100,8 +99,8 @@ private struct ProfileLibrary:View {
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
                             .swipeActions(edge:.trailing,allowsFullSwipe:false){
-                                Button("删除",systemImage:"trash",role:.destructive){removing=entry}
-                                Button("编辑",systemImage:"pencil"){editor=ProfileFormID(entry:entry)}.tint(Color.monitorBlue)
+                                Button("删除",image: MonoIcon.trash.resource,role:.destructive){removing=entry}
+                                Button("编辑",image: MonoIcon.pencil.resource){editor=ProfileFormID(entry:entry)}.tint(Color.monitorBlue)
                             }
                     }.onMove{from,to in
                         guard search.isEmpty else{return}; do{try store.reorder(from:from,to:to)}catch{self.error=error.localizedDescription}
@@ -130,15 +129,19 @@ private struct ProfileLibrary:View {
                 if editMode.isEditing {
                     Button("完成") { withAnimation { editMode = .inactive } }
                 } else {
-                    Button("设置", systemImage: "gearshape") { showingSettings = true }
+                    Button("设置", image: MonoIcon.gear.resource) { showingSettings = true }
+                        .tint(Color.monitorNavigation)
                         .accessibilityIdentifier("servers.settings")
                 }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if !editMode.isEditing && !searching && !store.servers.isEmpty {
-                    Button("编辑", systemImage: "pencil") { withAnimation { editMode = .active } }
+                    Button("编辑", image: MonoIcon.pencil.resource) { withAnimation { editMode = .active } }
+                        .tint(Color.monitorNavigation)
                 }
-                Button("添加服务器", systemImage: "plus", action: add).accessibilityIdentifier("servers.add")
+                Button("添加服务器", image: MonoIcon.plus.resource, action: add)
+                    .tint(Color.monitorNavigation)
+                    .accessibilityIdentifier("servers.add")
             }
         }
         .refreshable { await refresh() }
@@ -169,7 +172,7 @@ private struct ProfileLibrary:View {
         .overlay(alignment: .topTrailing) {
             if !editMode.isEditing {
                 Menu { actions(entry) } label: {
-                    Image(systemName: "ellipsis").font(.body).foregroundStyle(.secondary)
+                    MonoGlyph(.more, size: 19).foregroundStyle(.secondary)
                         .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -186,12 +189,12 @@ private struct ProfileLibrary:View {
                 ProfileShortcuts(snapshot: snapshot) { open(entry, $0) }
             }
         }
-        Button("编辑", systemImage: "pencil") { editor = ProfileFormID(entry: entry) }
-        Button("备忘录", systemImage: "note.text") { memoEntry = entry }
+        Button("编辑", image: MonoIcon.pencil.resource) { editor = ProfileFormID(entry: entry) }
+        Button("备忘录", image: MonoIcon.doc.resource) { memoEntry = entry }
         if store.servers.count > 1 && !searching {
-            Button("调整顺序", systemImage: "arrow.up.arrow.down") { withAnimation { editMode = .active } }
+            Button("调整顺序", image: MonoIcon.pair.resource) { withAnimation { editMode = .active } }
         }
-        Button("删除", systemImage: "trash", role: .destructive) { removing = entry }
+        Button("删除", image: MonoIcon.trash.resource, role: .destructive) { removing = entry }
     }
 
     private func accessibilitySummary(_ entry: PanelServer) -> String {
@@ -270,23 +273,23 @@ private struct ProfileEditor:View {
         Form {
             Section {
                 HStack(spacing: 12) {
-                    PanelSymbol(name: "server.rack", size: 42)
+                    PanelSymbol(name: .server, size: 42)
                     TextField("名称",text:$name).font(.headline).accessibilityIdentifier("edit.name")
                 }.padding(.vertical, 5)
             }
             Section {
                 HStack(spacing: 12) {
-                    Image(systemName: "link").foregroundStyle(.secondary).frame(width: 24).accessibilityHidden(true)
+                    MonoGlyph(.link, size: 18).foregroundStyle(.secondary).frame(width: 24).accessibilityHidden(true)
                     TextField("https://主机名:端口",text:$endpoint).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("edit.url")
                 }
                 HStack(spacing: 12) {
-                    Image(systemName: "key").foregroundStyle(.secondary).frame(width: 24).accessibilityHidden(true)
+                    MonoGlyph(.key, size: 18).foregroundStyle(.secondary).frame(width: 24).accessibilityHidden(true)
                     SecureField(canReuseKey ? "API Key（留空保留原密钥）" : "API Key",text:$key).textContentType(.password).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("edit.key")
                 }
             } header: { Text("连接信息") } footer: {
                 VStack(alignment: .leading, spacing: 6) {
-                    Label("在 1Panel 的面板设置中启用 API，并允许此设备的 IP 访问。",systemImage:"info.circle").font(.footnote).foregroundStyle(.secondary)
-                    if endpoint.lowercased().hasPrefix("http://"){Label("HTTP 不加密。只在可信局域网内使用。",systemImage:"exclamationmark.triangle").foregroundStyle(.orange).font(.footnote)}
+                    Label("在 1Panel 的面板设置中启用 API，并允许此设备的 IP 访问。",image: MonoIcon.info.asset).font(.footnote).foregroundStyle(.secondary)
+                    if endpoint.lowercased().hasPrefix("http://"){Label("HTTP 不加密。只在可信局域网内使用。",image: MonoIcon.warning.asset).foregroundStyle(.orange).font(.footnote)}
                 }
             }
             if endpoint.lowercased().hasPrefix("https://") {

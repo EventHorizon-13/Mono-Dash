@@ -13,9 +13,9 @@ struct NativeDirectoryPicker:View {
     @State private var loadedPath:String?
     var body:some View {
         List {
-            Section{Text(path).font(.subheadline.monospaced());if path != "/" {Button("上一级",systemImage:"arrow.up"){go(FilePaths.parent(path))}}}
+            Section{Text(path).font(.subheadline.monospaced());if path != "/" {Button("上一级",image: MonoIcon.up.resource){go(FilePaths.parent(path))}}}
             Section("目录"){
-                ForEach(rows.filter(\.directory)){f in Button{go(f.path)}label:{HStack{Label(f.name,systemImage:"folder");Spacer();Image(systemName:"chevron.right").font(.caption).foregroundStyle(.tertiary)}}}
+                ForEach(rows.filter(\.directory)){f in Button{go(f.path)}label:{HStack{Label(f.name,image: MonoIcon.folder.asset);Spacer();MonoGlyph(.right, size: 14).foregroundStyle(.tertiary)}}}
                 if rows.count<total {Button("载入更多"){Task{await load(next:true)}}.disabled(loading)}
                 if loading {ProgressView()}
             }

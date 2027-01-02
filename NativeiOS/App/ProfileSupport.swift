@@ -5,8 +5,8 @@ extension ProfileShortcut {
     var title: LocalizedStringKey {
         switch self { case .websites: "网站"; case .databases: "数据库"; case .apps: "应用"; case .tasks: "计划任务" }
     }
-    var symbol: String {
-        switch self { case .websites: "globe"; case .databases: "cylinder"; case .apps: "square.grid.2x2"; case .tasks: "calendar" }
+    var symbol: MonoIcon {
+        switch self { case .websites: .globe; case .databases: .db; case .apps: .app; case .tasks: .cal }
     }
 }
 
@@ -21,7 +21,7 @@ struct ProfileShortcuts: View {
                     Text(item.title)
                     Text(count)
                 } icon: {
-                    Image(systemName: item.symbol)
+                    Image(item.symbol.asset)
                 }
             }
             .accessibilityLabel(item.title)

@@ -18,7 +18,7 @@ struct RuntimeHome:View{
         .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{Picker("筛选",selection:$filter){Text("全部类型").tag("");ForEach(RuntimeWire.types,id:\.self){Text($0.uppercased()).tag($0)}}
             Section("创建运行环境"){ForEach(RuntimeWire.types,id:\.self){t in NavigationLink(t.uppercased()){RuntimeCatalogue(api:api,type:t)}}}
             NavigationLink("同步状态"){List{SvcAction("同步运行环境"){_=try await api.request("POST",RuntimeWire.root+"/sync",body:[:])}}.navigationTitle("同步")}
-        }label:{Image(systemName:"ellipsis.circle")}}}}
+        }label:{MonoGlyph(.more, size: 21)}}}}
 }
 struct RuntimeCatalogue:View{
     let api:PanelAPI,type:String
@@ -52,7 +52,7 @@ struct RuntimeEditVersions:View{
         guard let app=SvcValues.rows(raw).first(where:{SvcValues.int($0["id"])==id}),!SvcValues.text(app["key"]).isEmpty else{throw SvcProblem("商店中找不到当前实例的原模板。")}
         return try await api.request("GET",AppWire.root+"/"+SvcValues.path(SvcValues.text(app["key"])))
     }){v in let data=v as? SvcData ?? [:],versions=data["versions"] as? [String] ?? []
-        List{if versions.isEmpty{ContentUnavailableView("没有可选版本",systemImage:"tray")}
+        List{if versions.isEmpty{ContentUnavailableView("没有可选版本",image: MonoIcon.tray.asset)}
             ForEach(versions,id:\.self){version in NavigationLink{RuntimeEditor(api:api,type:SvcValues.text(existing["type"]),appID:SvcValues.int(existing["appID"]),version:version,existing:existing)}label:{if version==SvcValues.text(existing["version"]){LabeledContent(version,value:"当前版本")}else{Text(version)}}}
         }.navigationTitle("选择版本")
     }}

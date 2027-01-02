@@ -54,7 +54,7 @@ struct OpStream: View {
       let list = filtered
       if !waiting && failure.isEmpty && list.isEmpty {
         ContentUnavailableView(
-          "没有匹配项目", systemImage: sessions ? "person.crop.circle" : "list.bullet")
+          "没有匹配项目", image: (sessions ? MonoIcon.person : .list).asset)
       }
       ForEach(list.indices, id: \.self) { i in
         let r = list[i]
@@ -509,7 +509,7 @@ struct OpSSHExportLogs: View {
       if busy {
         ProgressView("正在导出", value: progress)
       } else if let saved {
-        ShareLink(item: saved) { Label("保存或分享 CSV", systemImage: "square.and.arrow.up") }
+        ShareLink(item: saved) { Label("保存或分享 CSV", image: MonoIcon.share.asset) }
       } else {
         Button("生成并下载 CSV") { Task { await run() } }
       }

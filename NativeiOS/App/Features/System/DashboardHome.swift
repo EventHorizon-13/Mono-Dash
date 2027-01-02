@@ -41,7 +41,7 @@ struct DashboardHome:View {
                     LabeledContent {
                         Text("\(seconds / 86400) 天 \((seconds % 86400) / 3600) 小时")
                             .foregroundStyle(.secondary).monospacedDigit()
-                    } label: { systemLabel("运行时间", "clock", .teal) }
+                    } label: { systemLabel("运行时间", .clock, .teal) }
                 }
                 detailsSection
                 hostSection
@@ -61,8 +61,9 @@ struct DashboardHome:View {
     .navigationBarTitleDisplayMode(.inline)
     .toolbar { ToolbarItemGroup(placement: .topBarTrailing) {
         Button { running.toggle() } label: {
-            Image(systemName: running ? "pause.fill" : "play.fill")
+            MonoGlyph(running ? .pause : .play, size: 21)
         }
+        .tint(Color.monitorNavigation)
         .accessibilityLabel(running ? Text("暂停刷新") : Text("继续刷新"))
         .accessibilityIdentifier("dashboard.pause")
         Menu {
@@ -72,7 +73,8 @@ struct DashboardHome:View {
             if metric.comparison != nil {
                 Toggle("对比曲线", isOn: $compare)
             }
-        } label: { Image(systemName: "ellipsis") }
+        } label: { MonoGlyph(.more, size: 21) }
+        .tint(Color.monitorNavigation)
         .accessibilityLabel("更多")
     } }.task { await readOptions() }.task(id:"\(io)-\(net)-\(reset)-\(phase == .active)-\(isActive)-\(running)-\(interval)") {
         guard phase == .active,isActive else {return}
@@ -131,7 +133,7 @@ struct DashboardHome:View {
                 metric = .cpu
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: metric == .cpu ? "cpu" : "chevron.left.circle.fill").foregroundStyle(Color.monitorBlue)
+                    MonoGlyph(metric == .cpu ? .cpu : .backCircle, size: 18).foregroundStyle(Color.monitorBlue)
                     Text("CPU").font(.subheadline.weight(.semibold))
                 }
                 .frame(minWidth: 48, minHeight: 38, alignment: .leading)
@@ -168,12 +170,11 @@ struct DashboardHome:View {
         }
     }
 
-    private func systemLabel(_ title: LocalizedStringKey, _ symbol: String, _ ink: Color) -> some View {
+    private func systemLabel(_ title: LocalizedStringKey, _ symbol: MonoIcon, _ ink: Color) -> some View {
         Label {
             Text(title).foregroundStyle(.primary)
         } icon: {
-            Image(systemName: symbol).font(.system(size: 16, weight: .medium))
-                .symbolRenderingMode(.monochrome)
+            MonoGlyph(symbol, size: 18)
                 .foregroundStyle(ink).frame(width: 29, height: 29)
                 .background(ink.opacity(0.13), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                 .accessibilityHidden(true)
@@ -193,8 +194,7 @@ struct DashboardHome:View {
             } else if !running {
                 Text("已暂停").foregroundStyle(.secondary)
             } else if fetchMillis != nil {
-                Image(systemName: distinguish ? "checkmark.circle" : "circle.fill")
-                    .font(distinguish ? .caption : .system(size: 7))
+                MonoGlyph(distinguish ? .checked : .dot, size: distinguish ? 13 : 7)
                     .foregroundStyle(Color.monitorOnline).accessibilityLabel("在线")
             } else {
                 ProgressView().controlSize(.small)
@@ -230,7 +230,7 @@ struct DashboardHome:View {
                     ForEach(perCPU.indices,id:\.self) { i in SysMetric(label:"CPU \(i)",value:sysNum(perCPU[i])) }
                 }
             }
-        } label: { systemLabel("资源详情", "chart.bar.fill", .blue) }
+        } label: { systemLabel("资源详情", .bars, .blue) }
         .accessibilityIdentifier("dashboard.resources")
     }
 
@@ -243,15 +243,15 @@ struct DashboardHome:View {
             LabeledContent("读取 / 写入",value:rate("ioReadBytes")+" / "+rate("ioWriteBytes"))
             LabeledContent("每秒 I/O 次数",value:counterRate("ioCount").map{String(format:"%.1f",$0)} ?? "—"); LabeledContent("平均 I/O 延迟",value:latency)
             NavigationLink("磁盘管理"){ DiskHome(api:api) }
-        } label: { systemLabel("网络与磁盘 I/O", "arrow.up.arrow.down", .orange) }
+        } label: { systemLabel("网络与磁盘 I/O", .pair, .orange) }
     }
 
-    private func countRow(_ key: String, _ title: LocalizedStringKey, _ icon: String, _ color: Color) -> some View {
+    private func countRow(_ key: String, _ title: LocalizedStringKey, _ icon: MonoIcon, _ color: Color) -> some View {
         LabeledContent {
             Text(sysText(base[key], "—")).monospacedDigit().foregroundStyle(.secondary)
         } label: {
             Label { Text(title).foregroundStyle(.primary) } icon: {
-                Image(systemName: icon).foregroundStyle(color)
+                MonoGlyph(icon, size: 18).foregroundStyle(color)
                     .frame(width: 29).accessibilityHidden(true)
             }
         }
@@ -262,26 +262,26 @@ struct DashboardHome:View {
         Section("资源") {
             if sysInt(base["websiteNumber"]) != nil {
                 NavigationLink { WebsiteHome(api: api) } label: {
-                    countRow("websiteNumber", "网站", "globe", .monitorBlue)
+                    countRow("websiteNumber", "网站", .globe, .monitorBlue)
                 }
             }
             if sysInt(base["databaseNumber"]) != nil {
                 NavigationLink { DatabaseHome(api: api) } label: {
-                    countRow("databaseNumber", "数据库", "cylinder.split.1x2", .monitorViolet)
+                    countRow("databaseNumber", "数据库", .db, .monitorViolet)
                 }
             }
             if sysInt(base["cronjobNumber"]) != nil {
                 NavigationLink { CronHome(api: api) } label: {
-                    countRow("cronjobNumber", "计划任务", "calendar", .monitorOchre)
+                    countRow("cronjobNumber", "计划任务", .cal, .monitorOchre)
                 }
             }
             if sysInt(base["appInstalledNumber"]) != nil {
                 NavigationLink { AppsHome(api: api, installed: true) } label: {
-                    countRow("appInstalledNumber", "已安装应用", "square.grid.2x2", .monitorBlue)
+                    countRow("appInstalledNumber", "已安装应用", .app, .monitorBlue)
                 }
             }
             if sysInt(base["agentNumber"]) != nil {
-                countRow("agentNumber", "节点", "network", .monitorJade)
+                countRow("agentNumber", "节点", .node, .monitorJade)
             }
         }
     }
@@ -297,7 +297,7 @@ struct DashboardHome:View {
         DisclosureGroup {
             SysFacts(obj:PanelHostFields.normalized(base),keys:[("ipV4Addr","IPv4"),("kernelArch","架构"),("cpuModelName","处理器"),("cpuCores","物理核"),("cpuLogicalCores","逻辑核"),("kernelVersion","内核"),("virtualizationSystem","虚拟化"),("cpuMhz","CPU MHz"),("systemProxy","系统代理")])
             SysFacts(obj:hostReadings,keys:[("timeSinceUptime","启动时间"),("procs","进程数"),("load1","1 分钟负载"),("load5","5 分钟负载"),("load15","15 分钟负载"),("cpuTotal","CPU 总数"),("memoryFree","空闲内存"),("memoryAvailable","可用内存"),("memoryCache","缓存")])
-        } label: { systemLabel("主机信息", "server.rack", .indigo) }
+        } label: { systemLabel("主机信息", .server, .indigo) }
         .accessibilityIdentifier("dashboard.host")
     }
     @ViewBuilder private var devicesSection:some View {
@@ -385,7 +385,7 @@ struct DiskHome:View {
                                         info(disk)
                                         if let parts=disk["partitions"] as? [SysObject] { ForEach(parts.indices,id:\.self){j in Section("分区 \(j+1)"){info(parts[j])}} }
                                     }.navigationTitle(sysText(disk["device"])).sysActions($pending)
-                                } label:{ SysListLabel(title:sysText(disk["device"] ?? disk["name"]),detail:[sysText(disk["size"],""),sysText(disk["mountPoint"],"")].filter{!$0.isEmpty}.joined(separator:" · "),symbol:"internaldrive") }
+                                } label:{ SysListLabel(title:sysText(disk["device"] ?? disk["name"]),detail:[sysText(disk["size"],""),sysText(disk["mountPoint"],"")].filter{!$0.isEmpty}.joined(separator:" · "),symbol: .disk) }
                             }
                         }
                     }

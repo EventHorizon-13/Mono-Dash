@@ -134,7 +134,7 @@ struct MetricTiles: View {
 
     private func heading(_ kind: MonitorKind, active: Bool) -> some View {
         HStack(spacing: 5) {
-            Image(systemName: active && differentiate ? "checkmark.circle.fill" : kind.symbol)
+            MonoGlyph(active && differentiate ? .checked : kind.symbol, size: 16)
                 .foregroundStyle(kind.ink)
             Text(kind.label).foregroundStyle(.primary)
         }.font(.footnote.weight(.semibold))
@@ -181,8 +181,10 @@ struct MetricTiles: View {
     }
     private var loads: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("平均负载", systemImage: "gauge.with.dots.needle.50percent")
-                .font(.subheadline.weight(.semibold)).foregroundStyle(.primary, Color.monitorViolet)
+            HStack(spacing: 5) {
+                MonoGlyph(.meter, size: 16).foregroundStyle(Color.monitorViolet)
+                Text("平均负载").font(.subheadline.weight(.semibold))
+            }
             stack {
                 load(1, ink: .monitorJade)
                 load(5, ink: .monitorCyan)

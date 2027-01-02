@@ -30,4 +30,5 @@ PY_EDITOR_TESTS
     Tests/CodeEditorTests.swift "$t/main.swift" -o "$t/editor-tests"
   "$t/editor-tests"
 fi
+python3 Tools/check_icons.py
 python3 Tools/surface_map.py --check

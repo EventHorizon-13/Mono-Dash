@@ -25,7 +25,7 @@ struct OpJSONExport: View {
       Button {
         Task { await prepare() }
       } label: {
-        Label(title, systemImage: "square.and.arrow.down")
+        Label(title, image: MonoIcon.save.asset)
       }.disabled(busy)
       if busy { ProgressView() }
       if !notice.isEmpty { Text(notice).font(.caption).foregroundStyle(.secondary) }
@@ -103,7 +103,7 @@ struct OpBatchFirewall: View {
             ])
         }
       } else if !rows.isEmpty {
-        Label("选择中有受保护或只读的规则，不能批量删除。", systemImage: "lock")
+        Label("选择中有受保护或只读的规则，不能批量删除。", image: MonoIcon.lock.asset)
       }
     }.navigationTitle("批量管理")
   }
@@ -200,7 +200,7 @@ struct OpLegacyImport: View {
   @State private var notice = ""
   var body: some View {
     List {
-      Button("选择端口规则文件", systemImage: "doc") { pick = true }.disabled(busy)
+      Button("选择端口规则文件", image: MonoIcon.file.resource) { pick = true }.disabled(busy)
       if busy { ProgressView() }
       if !notice.isEmpty { Text(notice).font(.callout).textSelection(.enabled) }
       ForEach(entries) { entry in

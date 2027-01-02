@@ -217,7 +217,7 @@ struct OpSupervisorLog: View {
       if !error.isEmpty { Text(error).foregroundStyle(.red) }
       if !lines.isEmpty {
         Text(lines).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
-        ShareLink(item: lines) { Label("分享这段日志", systemImage: "square.and.arrow.up") }
+        ShareLink(item: lines) { Label("分享这段日志", image: MonoIcon.share.asset) }
       }
       if let file {
         OpAction("清空日志", name + " · " + file) {
@@ -225,7 +225,7 @@ struct OpSupervisorLog: View {
         }
       }
     }.navigationTitle(file ?? "Supervisor 主日志").toolbar {
-      Button("刷新", systemImage: "arrow.clockwise") { generation += 1 }
+      Button("刷新", image: MonoIcon.refresh.resource) { generation += 1 }
     }.task(id: "\(tail):\(follow):\(generation):\(scene == .active)") {
       guard scene == .active else { return }
       await run()

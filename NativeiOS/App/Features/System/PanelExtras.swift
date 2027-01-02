@@ -23,7 +23,7 @@ struct SysPanelAPIInfo:View{
 }
 struct SysPanelAbout:View{
     var body:some View{List{
-        Section{VStack(alignment:.leading,spacing:6){Label("1Panel",systemImage:"server.rack").font(.title.bold());Text("Linux 服务器管理面板").foregroundStyle(.secondary)}.padding(.vertical,6)}
+        Section{VStack(alignment:.leading,spacing:6){Label("1Panel",image: MonoIcon.server.asset).font(.title.bold());Text("Linux 服务器管理面板").foregroundStyle(.secondary)}.padding(.vertical,6)}
         Section("官方资源"){
             Link("文档",destination:URL(string:"https://docs.1panel.pro")!)
             Link("开源项目",destination:URL(string:"https://github.com/1Panel-dev/1Panel")!)

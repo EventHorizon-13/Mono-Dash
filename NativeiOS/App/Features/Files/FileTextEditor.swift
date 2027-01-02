@@ -282,7 +282,7 @@ struct FileTextEditor:UIViewRepresentable {
                 addSubview(button);controls[row.line]=button
             }
             let collapsed=owner.collapsedLines.contains(row.line)
-            button.setImage(UIImage(systemName:collapsed ? "chevron.right":"chevron.down",withConfiguration:UIImage.SymbolConfiguration(pointSize:11,weight:.semibold)),for:.normal)
+            button.setImage(UIImage(named: (collapsed ? MonoIcon.right : .chevronDown).asset)?.withRenderingMode(.alwaysTemplate),for:.normal)
             button.accessibilityLabel=(collapsed ? "展开" : "折叠")+"第 \(row.line) 行代码块"
             button.accessibilityValue=collapsed ? "已折叠":"已展开"
             button.accessibilityHint="\(owner.folds?.chunks[row.line]?.hiddenCount ?? 0) 行"

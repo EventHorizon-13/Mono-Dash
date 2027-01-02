@@ -75,7 +75,7 @@ struct FileActionScreen: View {
     }
     private var selectedItems:some View {
         Section("所选项目"){
-            ForEach(Array(files.prefix(5))){f in Label(f.path,systemImage:f.symbol).font(.footnote).textSelection(.enabled)}
+            ForEach(Array(files.prefix(5))){f in Label(f.path,image: f.symbol.asset).font(.footnote).textSelection(.enabled)}
             if files.count>5{Text("共 \(files.count) 项")}
         }
     }
@@ -83,9 +83,9 @@ struct FileActionScreen: View {
         Section("可访问此文件的链接"){
             Text(url.absoluteString).font(.footnote).textSelection(.enabled)
             if !expiryDescription.isEmpty{LabeledContent("有效期",value:expiryDescription)}
-            if protectedShare{Label("需要提取密码",systemImage:"lock")}
+            if protectedShare{Label("需要提取密码",image: MonoIcon.lock.asset)}
             Button("复制链接及密码"){copyShare(url)}
-            ShareLink(item:url){Label("发送分享链接",systemImage:"square.and.arrow.up")}
+            ShareLink(item:url){Label("发送分享链接",image: MonoIcon.share.asset)}
             Button("修改分享设置"){sharingEdit=true}
             Button("撤销分享",role:.destructive){revokeShare=true}
         }
@@ -122,22 +122,22 @@ struct FileActionScreen: View {
         return "将修改服务器上的所选项目。"
     }
     @ViewBuilder private var editor:some View {
-        if !ready {if busy {ProgressView("读取文件…")}else {ContentUnavailableView {Label("无法读取文件",systemImage:"doc.badge.ellipsis")} actions:{Button("重试"){Task{await initial()}}}}}
+        if !ready {if busy {ProgressView("读取文件…")}else {ContentUnavailableView {Label("无法读取文件",image: MonoIcon.doc.asset)} actions:{Button("重试"){Task{await initial()}}}}}
         else {VStack(alignment:.leading) {
             Text(first?.path ?? "").font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(2).padding(.horizontal)
             if codeLanguage.resolved(for:first?.name ?? "") != .plain && content.utf16.count>CodeSyntax.maximumUTF16{Text("长文件暂关闭语法着色和折叠，仍可编辑、查找与保存。").font(.caption).foregroundStyle(.secondary).padding(.horizontal)}
             FileTextEditor(text:$content,fileName:first?.name ?? "",readOnly:readOnly,findRequest:findRequest,language:codeLanguage,showLineNumbers:editorLineNumbers,fontSize:editorFontSize,undoRequest:undoRequest,redoRequest:redoRequest)
         }.toolbar {
-            ToolbarItem(placement:.bottomBar){Button("查找",systemImage:"magnifyingglass"){findRequest+=1}}
-            ToolbarItem(placement:.bottomBar){Toggle(isOn:$readOnly){Label("只读",systemImage:readOnly ? "lock.fill":"lock.open")}}
+            ToolbarItem(placement:.bottomBar){Button("查找",image: MonoIcon.search.resource){findRequest+=1}}
+            ToolbarItem(placement:.bottomBar){Toggle(isOn:$readOnly){Label("只读",image: (readOnly ? MonoIcon.lock : .unlock).asset)}}
             ToolbarItem(placement:.bottomBar){Menu{
                 Picker("语法高亮",selection:$codeLanguage){ForEach(CodeHighlightMode.allCases){m in Text(m.label).tag(m)}}
                 Picker("字体大小",selection:$editorFontSize){ForEach([12.0,14.0,16.0,18.0,20.0,22.0],id:\.self){size in Text("\(Int(size)) pt").tag(size)}}
                 Toggle("显示行号",isOn:$editorLineNumbers)
                 Divider()
-                Button("撤销",systemImage:"arrow.uturn.backward"){undoRequest+=1}.disabled(readOnly)
-                Button("重做",systemImage:"arrow.uturn.forward"){redoRequest+=1}.disabled(readOnly)
-            }label:{Image(systemName:"textformat.size").accessibilityLabel("编辑器选项")}}
+                Button("撤销",image: MonoIcon.undo.resource){undoRequest+=1}.disabled(readOnly)
+                Button("重做",image: MonoIcon.redo.resource){redoRequest+=1}.disabled(readOnly)
+            }label:{MonoGlyph(.textSize, size: 21).accessibilityLabel("编辑器选项")}}
         }
         }
     }
@@ -184,7 +184,7 @@ struct FileActionScreen: View {
             SecureField("密码（选填）",text:$secret)
         }
     }
-    private var browseButton:some View{Button("浏览服务器目录",systemImage:"folder"){browse=true}}
+    private var browseButton:some View{Button("浏览服务器目录",image: MonoIcon.folder.resource){browse=true}}
     private var permissionInputs:some View {
         Section{
             field("八进制权限，例如 644",$mode);permissionBits

@@ -14,6 +14,7 @@ extension Color {
                            blue: CGFloat(rgb & 255) / 255, alpha: 1)
         })
     }
+    static let monitorNavigation = monitorColor(0x2B5282, 0xDAE7FC, increased: (0x172E50, 0xFFFFFF))
     static let monitorBlue = monitorColor(0x136AC4, 0x39A5FF, increased: (0x214E8B, 0xACCBFF))
     static let monitorViolet = monitorColor(0x7644BE, 0xBD82FF, increased: (0x53387B, 0xD4C4F5))
     static let monitorOchre = monitorColor(0xA9560B, 0xFF983F, increased: (0x734307, 0xF8CE96))
@@ -50,14 +51,14 @@ enum MonitorKind: String, Identifiable, CaseIterable {
         case .swap: .monitorOchre
         }
     }
-    var symbol: String {
+    var symbol: MonoIcon {
         switch self {
-        case .cpu: "cpu"
-        case .memory: "memorychip.fill"
-        case .swap: "arrow.triangle.2.circlepath"
-        case .disk: "internaldrive.fill"
-        case .upload: "arrow.up.circle.fill"
-        case .download: "arrow.down.circle.fill"
+        case .cpu: .cpu
+        case .memory: .ram
+        case .swap: .refresh
+        case .disk: .disk
+        case .upload: .upward
+        case .download: .downward
         }
     }
     var isRate: Bool { self == .download || self == .upload }
@@ -151,29 +152,26 @@ extension View {
 }
 
 struct PanelSymbol: View {
-    let name: String
+    let name: MonoIcon
     var size: CGFloat = 40
+    var tint: Color? = nil
     private var ink: Color {
+        if let tint { return tint }
         switch name {
-        case "lock.shield", "lock.fill", "checkmark.seal", "shield.lefthalf.filled",
-             "arrow.triangle.2.circlepath", "chart.xyaxis.line", "waveform.path.ecg",
-             "bubble.left.and.bubble.right": return .monitorJade
-        case "cylinder", "square.3.layers.3d", "square.stack.3d.up", "tray.2",
-             "square.grid.2x2", "list.bullet.rectangle", "cpu", "network": return .monitorViolet
-        case "clock", "archivebox", "externaldrive", "chart.pie", "internaldrive",
-             "camera.viewfinder", "wrench.adjustable": return .monitorOchre
-        case "terminal", "bolt.fill", "key.horizontal", "app.badge": return .monitorRose
-        case "circle.lefthalf.filled", "widget.small", "arrow.triangle.2.circlepath.circle.fill": return .monitorViolet
-        case "timer", "rectangle.grid.1x2", "clock.arrow.circlepath": return .monitorOchre
-        case "arrow.clockwise", "language", "globe.asia.australia": return .monitorJade
+        case .shield, .shieldOutline, .refresh, .lineGraph, .wave, .message, .lock, .globe:
+            return .monitorJade
+        case .db, .layers, .stack, .tray, .app, .listBox, .cpu, .node, .half:
+            return .monitorViolet
+        case .clock, .archive, .disk, .pie, .snap, .tools, .timer, .cards:
+            return .monitorOchre
+        case .terminal, .live, .key:
+            return .monitorRose
         default: return .monitorBlue
         }
     }
 
     var body: some View {
-        Image(systemName: name)
-            .font(.system(size: size * 0.57, weight: .medium))
-            .symbolRenderingMode(.monochrome)
+        MonoGlyph(name, size: size == 29 ? 18 : size * 0.57)
             .foregroundStyle(ink)
             .frame(width: size, height: size)
             .background(ink.opacity(0.115), in: RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
@@ -183,10 +181,11 @@ struct PanelSymbol: View {
 
 struct PanelDestination: View {
     let title: LocalizedStringKey
-    let symbol: String
+    let symbol: MonoIcon
+    var tint: Color? = nil
     var body: some View {
         HStack(spacing: 12) {
-            PanelSymbol(name: symbol, size: 29)
+            PanelSymbol(name: symbol, size: 29, tint: tint)
             Text(title).font(.subheadline).foregroundStyle(.primary)
         }.padding(.vertical, 2)
     }
@@ -197,8 +196,7 @@ struct PanelStatus: View {
     let active: Bool
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: active ? "circle.fill" : "exclamationmark.triangle.fill")
-                .font(.system(size: active ? 7 : 12))
+            MonoGlyph(active ? .dot : .warning, size: active ? 7 : 13)
                 .foregroundStyle(active ? Color.monitorOnline : .orange).accessibilityHidden(true)
             Text(title).font(.subheadline)
         }

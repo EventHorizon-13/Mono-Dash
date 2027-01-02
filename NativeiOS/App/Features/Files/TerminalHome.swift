@@ -129,13 +129,13 @@ struct TerminalHome:View {
         let keys:[(String,UInt8)]=[("Enter",13),("Esc",27),("Tab",9),("Ctrl+C",3),("Ctrl+D",4),("Ctrl+L",12)]
         return ScrollView(.horizontal,showsIndicators:false){
             HStack(spacing:12){
-                Button{tty.canvas.copy(nil)}label:{Image(systemName:"document.on.document")}.accessibilityLabel("复制选中文字")
-                Button{tty.canvas.paste(nil)}label:{Image(systemName:"document.on.clipboard")}.accessibilityLabel("粘贴到终端")
+                Button{tty.canvas.copy(nil)}label:{MonoGlyph(.copy, size: 19)}.accessibilityLabel("复制选中文字")
+                Button{tty.canvas.paste(nil)}label:{MonoGlyph(.clipboard, size: 19)}.accessibilityLabel("粘贴到终端")
                 ForEach(Array(keys.enumerated()),id:\.offset){_,entry in Button(entry.0){tty.transmit(PanelPTY.command(Data([entry.1])))}.font(.callout.monospaced())}
-                Button{tty.canvas.sendKeyLeft()}label:{Image(systemName:"arrow.left")}.accessibilityLabel("左")
-                Button{tty.canvas.sendKeyDown()}label:{Image(systemName:"arrow.down")}.accessibilityLabel("下")
-                Button{tty.canvas.sendKeyUp()}label:{Image(systemName:"arrow.up")}.accessibilityLabel("上")
-                Button{tty.canvas.sendKeyRight()}label:{Image(systemName:"arrow.right")}.accessibilityLabel("右")
+                Button{tty.canvas.sendKeyLeft()}label:{MonoGlyph(.left, size: 19)}.accessibilityLabel("左")
+                Button{tty.canvas.sendKeyDown()}label:{MonoGlyph(.down, size: 19)}.accessibilityLabel("下")
+                Button{tty.canvas.sendKeyUp()}label:{MonoGlyph(.up, size: 19)}.accessibilityLabel("上")
+                Button{tty.canvas.sendKeyRight()}label:{MonoGlyph(.forward, size: 19)}.accessibilityLabel("右")
             }.buttonStyle(.borderless).padding(.horizontal,14).padding(.vertical,8)
         }.background(.bar)
     }
@@ -154,13 +154,13 @@ struct TerminalHome:View {
 
         }.navigationTitle(tty.caption.isEmpty ? tty.target.title:tty.caption).navigationBarTitleDisplayMode(.inline)
         .toolbar {ToolbarItem(placement:.topBarTrailing){Menu{
-            Button("显示键盘",systemImage:"keyboard"){_ = tty.canvas.becomeFirstResponder()}
+            Button("显示键盘",image: MonoIcon.keyboard.resource){_ = tty.canvas.becomeFirstResponder()}
             if tty.status == .connected {
-                Button("最小化并保留会话",systemImage:"rectangle.compress.vertical"){PinnedTerminals.shared.pin(tty);dismiss()}
-                Button("断开连接",systemImage:"xmark.circle",role:.destructive){confirmClose=true}
+                Button("最小化并保留会话",image: MonoIcon.shrink.resource){PinnedTerminals.shared.pin(tty);dismiss()}
+                Button("断开连接",image: MonoIcon.cancel.resource,role:.destructive){confirmClose=true}
             }
             if !others.isEmpty {Section("其他会话"){ForEach(others,id:\.self){t in NavigationLink(t.title){TerminalHome(api:tty.api,target:t)}}}}
-        } label:{Image(systemName:"ellipsis.circle").accessibilityLabel("终端选项")}}}
+        } label:{MonoGlyph(.more, size: 21).accessibilityLabel("终端选项")}}}
         .onAppear {others=PinnedTerminals.shared.available(tty.api.server.id).filter{$0 != tty.target};if tty.status == .idle {tty.start()}}
         .onDisappear {if !tty.pinned{tty.close()}}
         .confirmationDialog("断开当前会话？",isPresented:$confirmClose,titleVisibility:.visible){Button("断开",role:.destructive){tty.close()};Button("取消",role:.cancel){}}

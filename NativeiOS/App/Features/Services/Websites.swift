@@ -36,16 +36,16 @@ struct WebsiteHome:View{
     @State private var type=""
     @State private var openRestyMissing=false
     var body:some View{
-        Group{if openRestyMissing{ContentUnavailableView {Label("尚未安装 OpenResty",systemImage:"shippingbox")} description:{Text("需要安装 OpenResty 才能管理网站。")} actions:{NavigationLink("前往安装"){StoreDetails(api:api,key:"openresty")}}.navigationTitle("网站")}
+        Group{if openRestyMissing{ContentUnavailableView {Label("尚未安装 OpenResty",image: MonoIcon.box.asset)} description:{Text("需要安装 OpenResty 才能管理网站。")} actions:{NavigationLink("前往安装"){StoreDetails(api:api,key:"openresty")}}.navigationTitle("网站")}
         else{SvcPaged("网站",api,WebWire.base+"/search",headline:["primaryDomain","alias"],sub:["type","status","remark"],image:{ row in
             let secure = SvcValues.text(row["protocol"]).uppercased() == "HTTPS"
-            return AnyView(PanelSymbol(name: secure ? "lock.fill" : "globe"))
+            return AnyView(PanelSymbol(name: secure ? .lock : .globe, tint: secure ? .monitorJade : .monitorBlue))
         },body:{p,s in var b:SvcData=["order":"descending","orderBy":"createdAt","page":p,"pageSize":30];if !s.isEmpty{b["name"]=s;b["orderBy"]="favorite"};if !type.isEmpty{b["type"]=type};return b}){r in WebsiteDetail(api:api,id:SvcValues.int(r["id"]))}.id(type)}}
         .task{if let raw=try? await api.request("POST",AppWire.root+"/installed/check",body:["key":"openresty","name":""]),let d=raw as? SvcData,let installed=d["isExist"] as? Bool{openRestyMissing = !installed}}
         .toolbar{ToolbarItem(placement:.topBarTrailing){Menu{Section("新建网站"){ForEach(["static","proxy","runtime","stream"],id:\.self){k in NavigationLink(["static":"静态网站","proxy":"反向代理","runtime":"运行环境网站","stream":"TCP / UDP 转发"][k] ?? k){WebsiteCreator(api:api,kind:k)}}}
             Picker("筛选",selection:$type){Text("全部").tag("");Text("静态").tag("static");Text("代理").tag("proxy");Text("运行环境").tag("runtime");Text("四层转发").tag("stream")}
             NavigationLink("网站分组"){WebsiteGroups(api:api)};NavigationLink("证书管理"){SSLHome(api:api)};NavigationLink("OpenResty"){OpenRestyHome(api:api)}
-        }label:{Image(systemName:"ellipsis").accessibilityLabel("更多")}}}
+        }label:{MonoGlyph(.more, size: 21).accessibilityLabel("更多")}}}
     }
 }
 struct WebsiteCreator:View{

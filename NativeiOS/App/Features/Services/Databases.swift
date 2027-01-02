@@ -19,8 +19,8 @@ struct DatabaseHome:View{
     @State private var q=""
     var body:some View{SvcFetch(load:{try await api.request("GET",DBWire.base+"/db/list/"+DBWire.types.joined(separator:","))}){v in
         let all=SvcValues.rows(v), rows=all.filter{q.isEmpty || SvcValues.first($0,["database","name"]).localizedCaseInsensitiveContains(q)}
-        List{if rows.isEmpty{ContentUnavailableView("没有数据库实例",systemImage:"externaldrive")}; ForEach(rows.indices,id:\.self){i in let r=rows[i];NavigationLink{DatabaseInstance(api:api,r:r)}label:{SvcRow(r,headline:["database","name"],sub:["type","version","from","address"])}}}
-    }.navigationTitle("数据库").searchable(text:$q).toolbar{ToolbarItem(placement:.topBarTrailing){Menu{ForEach(DBWire.types,id:\.self){t in NavigationLink("添加 \(t)"){DBRemoteEditor(api:api,type:t,d:[:])}}}label:{Image(systemName:"plus")}}}}
+        List{if rows.isEmpty{ContentUnavailableView("没有数据库实例",image: MonoIcon.disk.asset)}; ForEach(rows.indices,id:\.self){i in let r=rows[i];NavigationLink{DatabaseInstance(api:api,r:r)}label:{SvcRow(r,headline:["database","name"],sub:["type","version","from","address"])}}}
+    }.navigationTitle("数据库").searchable(text:$q).toolbar{ToolbarItem(placement:.topBarTrailing){Menu{ForEach(DBWire.types,id:\.self){t in NavigationLink("添加 \(t)"){DBRemoteEditor(api:api,type:t,d:[:])}}}label:{MonoGlyph(.plus, size: 21)}}}}
 }
 struct DBRemoteEditor:View{
     let api:PanelAPI,type:String,d:SvcData
@@ -204,7 +204,7 @@ struct DatabaseSchema:View{
                         let latest=try await api.request("POST",DBWire.base+"/del/check",body:checkBody)
                         guard latest is NSNull || (latest as? [Any])?.isEmpty==true else{throw SvcProblem("当前仍有依赖引用，未执行删除。")}
                         var b=checkBody;b["forceDelete"]=v["forceDelete"] as? Bool==true;b["deleteBackup"]=v["deleteBackup"] as? Bool==true;_=try await api.request("POST",DBWire.base+"/del",body:b)}
-                } else{ContentUnavailableView("无法确认依赖关系",systemImage:"exclamationmark.triangle").navigationTitle("删除数据库")}
+                } else{ContentUnavailableView("无法确认依赖关系",image: MonoIcon.warning.asset).navigationTitle("删除数据库")}
             }
         }
     }.navigationTitle(SvcValues.text(row["name"])).onDisappear{showSecret=false}}
@@ -256,10 +256,10 @@ struct DBManager:View {
         SvcFetch(load:{try await api.request("POST",AppWire.root+"/installed/loadport",body:["type":key,"name":""])}) { raw in
             let p=SvcValues.int(raw)
             if p==0 {
-                ContentUnavailableView {Label("尚未安装 "+name,systemImage:"square.and.arrow.down")} description:{Text("从当前服务器的应用商店安装管理器。")} actions:{NavigationLink("查看安装选项"){StoreDetails(api:api,key:key)}}
+                ContentUnavailableView {Label("尚未安装 "+name,image: MonoIcon.save.asset)} description:{Text("从当前服务器的应用商店安装管理器。")} actions:{NavigationLink("查看安装选项"){StoreDetails(api:api,key:key)}}
             } else if let u=DBWire.managerURL(api.server.baseURL,port:p) {
                 List{Section{LabeledContent("地址",value:u.absoluteString);Button("打开 "+name){present=true}}footer:{Text("管理器使用独立登录；没有向其转发面板密钥。")}}.sheet(isPresented:$present){DBSystemBrowser(url:u).ignoresSafeArea()}
-            } else {ContentUnavailableView("端口或服务器地址无效",systemImage:"exclamationmark.triangle")}
+            } else {ContentUnavailableView("端口或服务器地址无效",image: MonoIcon.warning.asset)}
         }.navigationTitle(name)
     }
 

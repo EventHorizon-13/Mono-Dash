@@ -78,8 +78,8 @@ struct FileCollections: View {
         NavigationLink{
             PanelQuickLook(item:u).navigationTitle(u.lastPathComponent)
                 .toolbar{ToolbarItem(placement:.topBarTrailing){ShareLink(item:u)}}
-        }label:{Label(u.lastPathComponent,systemImage:"doc")}
-        .swipeActions{Button(role:.destructive){selected=["local":u];confirm="删除此设备下载的副本？服务器原件不会更改。"}label:{Label("删除",systemImage:"trash")}}
+        }label:{Label(u.lastPathComponent,image: MonoIcon.file.asset)}
+        .swipeActions{Button(role:.destructive){selected=["local":u];confirm="删除此设备下载的副本？服务器原件不会更改。"}label:{Label("删除",image: MonoIcon.trash.asset)}}
     }
     private func historyRow(_ record:FileTransferRecord)->some View {
         VStack(alignment:.leading,spacing:5){
@@ -91,7 +91,7 @@ struct FileCollections: View {
                     Button("重新下载"){store.retry(record)}.buttonStyle(.borderless).disabled(store.transferName != nil)
                 }else if record.direction=="upload"{Text("请重新选择未完成的源文件上传。").font(.caption).foregroundStyle(.secondary)}
             }
-        }.swipeActions{Button(role:.destructive){store.transfers.removeRecord(record.id)}label:{Label("移除记录",systemImage:"trash")}.disabled(record.status=="传输中")}
+        }.swipeActions{Button(role:.destructive){store.transfers.removeRecord(record.id)}label:{Label("移除记录",image: MonoIcon.trash.asset)}.disabled(record.status=="传输中")}
     }
     private func row(_ d:[String:Any])->some View {
         let path=d["path"] as? String ?? d["sourcePath"] as? String ?? ""
@@ -116,7 +116,7 @@ struct FileCollections: View {
             if !path.isEmpty{Text(path).font(.caption).foregroundStyle(.secondary).lineLimit(2)}
             if let date=d["deleteTime"] as? String{Text(date).font(.caption2).foregroundStyle(.secondary)}
             if kind == .shares{
-                if d["hasPassword"] as? Bool == true{Label("需要密码",systemImage:"lock").font(.caption2)}
+                if d["hasPassword"] as? Bool == true{Label("需要密码",image: MonoIcon.lock.asset).font(.caption2)}
                 if d["permanent"] as? Bool == true {Text("永久有效").font(.caption2)}
                 else if let expires=d["expiresAt"] as? NSNumber {Text(Date(timeIntervalSince1970:expires.doubleValue).formatted()).font(.caption2)}
             }
@@ -126,15 +126,15 @@ struct FileCollections: View {
         switch kind {
         case .favorites:
             let text=d["isTxt"] as? Bool == true && d["isDir"] as? Bool != true
-            Button{openFavorite(path:path,name:name,isText:text,isDirectory:d["isDir"] as? Bool == true)}label:{Image(systemName:text ? "doc.text":"folder")}.buttonStyle(.borderless).accessibilityLabel("打开收藏")
-            Button{selected=d;confirm="移除该收藏？不会删除原文件。"}label:{Image(systemName:"star.slash")}.buttonStyle(.borderless).accessibilityLabel("移除收藏")
+            Button{openFavorite(path:path,name:name,isText:text,isDirectory:d["isDir"] as? Bool == true)}label:{MonoGlyph(text ? .doc : .folder, size: 19)}.buttonStyle(.borderless).accessibilityLabel("打开收藏")
+            Button{selected=d;confirm="移除该收藏？不会删除原文件。"}label:{MonoGlyph(.starOff, size: 19)}.buttonStyle(.borderless).accessibilityLabel("移除收藏")
         case .shares:
-            if let c=d["code"] as? String,let u=try? store.desk.shareURL(c){ShareLink(item:u){Image(systemName:"square.and.arrow.up")}.buttonStyle(.borderless)}
-            Button{openShare(d,path:path,name:name)}label:{Image(systemName:"slider.horizontal.3")}.buttonStyle(.borderless).accessibilityLabel("分享详情")
-            Button{selected=d;confirm="撤销此链接？已发送的链接将失效。"}label:{Image(systemName:"xmark.circle").symbolRenderingMode(.monochrome)}.buttonStyle(.borderless).accessibilityLabel("撤销分享")
+            if let c=d["code"] as? String,let u=try? store.desk.shareURL(c){ShareLink(item:u){MonoGlyph(.share, size: 19)}.buttonStyle(.borderless)}
+            Button{openShare(d,path:path,name:name)}label:{MonoGlyph(.tune, size: 19)}.buttonStyle(.borderless).accessibilityLabel("分享详情")
+            Button{selected=d;confirm="撤销此链接？已发送的链接将失效。"}label:{MonoGlyph(.cancel, size: 19)}.buttonStyle(.borderless).accessibilityLabel("撤销分享")
         case .recycle:
             Button("还原"){selected=d;confirm="将所选文件还原到原位置？"}.buttonStyle(.borderless)
-            Button(role:.destructive){var item=d;item["permanentDelete"]=true;selected=item;confirm="永久删除这一回收站项目？无法恢复。"}label:{Image(systemName:"trash")}.buttonStyle(.borderless).accessibilityLabel("永久删除")
+            Button(role:.destructive){var item=d;item["permanentDelete"]=true;selected=item;confirm="永久删除这一回收站项目？无法恢复。"}label:{MonoGlyph(.trash, size: 19)}.buttonStyle(.borderless).accessibilityLabel("永久删除")
         case .downloads:
             Button("停止"){selected=d;confirm="停止服务器上的此项下载？"}.buttonStyle(.borderless)
         default:EmptyView()

@@ -474,9 +474,9 @@ struct OpVolumes: View {
   var body: some View {
     OpReader("存储卷", load: { try await opGet(api, "containers/volume") }) { x in
       let rows = x as? [OpMap] ?? []
-      if rows.isEmpty { ContentUnavailableView("没有存储卷", systemImage: "externaldrive") }
+      if rows.isEmpty { ContentUnavailableView("没有存储卷", image: MonoIcon.disk.asset) }
       ForEach(rows.indices, id: \.self) { i in
-        Label(opText(rows[i], "option"), systemImage: "externaldrive").textSelection(.enabled)
+        Label(opText(rows[i], "option"), image: MonoIcon.disk.asset).textSelection(.enabled)
       }
     }
   }

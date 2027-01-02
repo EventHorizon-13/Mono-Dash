@@ -6,8 +6,8 @@ struct BackupHome:View {
     @State private var adding=false
     @State private var filter=""
     var body:some View{SysPage(api:api,title:"备份账号",route:"backups/search",filters:["name":"","type":filter],searchKey:"name",generation:gen){r in
-        NavigationLink {SysAccountForm(api:api,original:r,changed:{gen+=1})}label:{SysListLabel(title:sysText(r["name"]),detail:[sysText(r["type"],""),sysText(r["bucket"],""),sysText(r["backupPath"],"")].filter{!$0.isEmpty}.joined(separator:" · "),symbol:"externaldrive")}
-    }.id(filter).toolbar{Menu{Picker("账号类型",selection:$filter){Text("全部").tag("");ForEach(SysAccount.types,id:\.self){Text($0).tag($0)}}}label:{Image(systemName:"line.3.horizontal.decrease.circle")}.accessibilityLabel("按类型筛选");Button{adding=true}label:{Image(systemName:"plus")}.accessibilityLabel("添加备份账号")}.sheet(isPresented:$adding){NavigationStack{SysAccountForm(api:api,original:[:],changed:{gen+=1}).toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){adding=false}}}}}}
+        NavigationLink {SysAccountForm(api:api,original:r,changed:{gen+=1})}label:{SysListLabel(title:sysText(r["name"]),detail:[sysText(r["type"],""),sysText(r["bucket"],""),sysText(r["backupPath"],"")].filter{!$0.isEmpty}.joined(separator:" · "),symbol: .disk)}
+    }.id(filter).toolbar{Menu{Picker("账号类型",selection:$filter){Text("全部").tag("");ForEach(SysAccount.types,id:\.self){Text($0).tag($0)}}}label:{MonoGlyph(.tune, size: 19)}.accessibilityLabel("按类型筛选");Button{adding=true}label:{MonoGlyph(.plus, size: 21)}.accessibilityLabel("添加备份账号")}.sheet(isPresented:$adding){NavigationStack{SysAccountForm(api:api,original:[:],changed:{gen+=1}).toolbar{ToolbarItem(placement:.cancellationAction){Button("取消"){adding=false}}}}}}
 }
 private struct SysAccountForm:View {
     let api:PanelAPI;let original:SysObject;let changed:()->Void

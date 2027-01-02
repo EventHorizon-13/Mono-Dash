@@ -8,7 +8,7 @@ func sysPath(_ method:String,_ path:String,_ api:PanelAPI,_ body:SysObject?=nil)
 struct SysNotice: View {
     let message:String; var retry:(() -> Void)? = nil
     var body:some View {
-        VStack(alignment:.leading,spacing:6) { Label("请求未完成",systemImage:"exclamationmark.circle").font(.headline); Text(message).font(.footnote).textSelection(.enabled); if let retry { Button("重试", action:retry) } }.accessibilityElement(children:.contain)
+        VStack(alignment:.leading,spacing:6) { Label("请求未完成",image: MonoIcon.error.asset).font(.headline); Text(message).font(.footnote).textSelection(.enabled); if let retry { Button("重试", action:retry) } }.accessibilityElement(children:.contain)
     }
 }
 struct SysFacts: View {
@@ -46,7 +46,7 @@ struct SysPage<Row:View>:View {
     var body:some View { List {
         if busy { ProgressView("正在读取…") }
         if let fail { SysNotice(message:fail) { reload += 1 } }
-        if !busy && fail == nil && rows.isEmpty { ContentUnavailableView("没有记录",systemImage:"tray") }
+        if !busy && fail == nil && rows.isEmpty { ContentUnavailableView("没有记录",image: MonoIcon.tray.asset) }
         ForEach(rows.indices,id:\.self) { i in row(rows[i]) }
         if page > 1 || (total.map { page*30 < $0 } ?? (rows.count == 30)) {
             HStack {
@@ -100,8 +100,8 @@ extension View {
     func sysActions(_ action:Binding<SysConfirmation?>) -> some View { modifier(SysActionState(pending:action)) }
 }
 struct SysListLabel:View {
-    let title:String; let detail:String; var symbol:String?=nil
-    var body:some View { HStack { if let symbol { Image(systemName:symbol).foregroundStyle(.tint).frame(width:26) }
+    let title:String; let detail:String; var symbol: MonoIcon?=nil
+    var body:some View { HStack { if let symbol { MonoGlyph(symbol, size: 20).foregroundStyle(.tint).frame(width:26) }
         VStack(alignment:.leading,spacing:4) { Text(title); if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary) } }
     }.accessibilityElement(children:.combine) }
 }
