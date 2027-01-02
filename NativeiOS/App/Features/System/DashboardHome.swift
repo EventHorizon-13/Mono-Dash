@@ -3,6 +3,10 @@ import SwiftUI
 
 struct SysSample:Identifiable {
     let id = UUID(); let time:Date; let cpu:Double?; let memory:Double?; let disk:Double?; let received:Double?; let sent:Double?
+    var swap: Double?
+    var load1: Double?
+    var load5: Double?
+    var load15: Double?
 }
 struct DashboardHome:View {
     let api:PanelAPI
@@ -48,10 +52,13 @@ struct DashboardHome:View {
         }
     }
     .listStyle(.insetGrouped)
-    .listSectionSpacing(18)
+    .listSectionSpacing(15)
+    .font(.subheadline)
+    .scrollContentBackground(.hidden)
+    .background { MonitorBackdrop() }
     .contentMargins(.top, 8, for: .scrollContent)
     .navigationTitle(api.server.name)
-    .navigationBarTitleDisplayMode(.large)
+    .navigationBarTitleDisplayMode(.inline)
     .toolbar { ToolbarItemGroup(placement: .topBarTrailing) {
         Button { running.toggle() } label: {
             Image(systemName: running ? "pause.fill" : "play.fill")
@@ -98,16 +105,67 @@ struct DashboardHome:View {
     }
 
     private var overviewSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            identity.padding(.bottom, 22)
-            readings([.cpu, .memory, .disk])
-            MonitorTrend(history: history, window: window, metric: metric, compare: compare)
-                .padding(.top, 23).padding(.bottom, 18)
-            Divider()
-            readings([.download, .upload]).padding(.top, 16)
+        VStack(alignment: .leading, spacing: 12) {
+            identity.padding(.horizontal, 3)
+            VStack(alignment: .leading, spacing: 9) {
+                focusHeader
+                MonitorTrend(history: history, window: window, metric: metric, compare: compare)
+                if metric == .cpu {
+                    cpuFacts
+                }
+            }
+            .padding(14)
+            .monitorSurface(metric.ink, wash: 0.075)
+            MetricTiles(history: history, current: current, disk: rootDisk, focus: $metric)
         }
-        .padding(.vertical, 10)
-        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+        .listRowInsets(EdgeInsets())
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+    }
+
+    private var focusHeader: some View {
+        let reading = metric == .cpu ? sysNum(current["cpuUsedPercent"]) : history.last.flatMap { metric.reading($0) }
+        let text = MonitorNumber.text(reading, rate: metric.isRate)
+        return HStack(spacing: 9) {
+            Button {
+                metric = .cpu
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: metric == .cpu ? "cpu" : "chevron.left.circle.fill").foregroundStyle(Color.monitorBlue)
+                    Text("CPU").font(.subheadline.weight(.semibold))
+                }
+                .frame(minWidth: 48, minHeight: 38, alignment: .leading)
+                .contentShape(Rectangle())
+            }.buttonStyle(.plain)
+                .accessibilityLabel("CPU")
+                .accessibilityValue(Text(verbatim: MonitorNumber.text(sysNum(current["cpuUsedPercent"]))))
+                .accessibilityAddTraits(metric == .cpu ? .isSelected : [])
+                .accessibilityIdentifier("metric.cpu")
+            if metric != .cpu {
+                Text(metric.label).font(.subheadline.weight(.medium)).foregroundStyle(metric.ink)
+            }
+            Spacer(minLength: 0)
+            Text(text).foregroundStyle(metric.ink)
+                .font(.system(metric.isRate ? .headline : .title3, design: .rounded, weight: .semibold))
+                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
+        }
+    }
+
+    @ViewBuilder private var cpuFacts: some View {
+        let cores = sysInt(base["cpuLogicalCores"]) ?? sysInt(base["cpuCores"])
+        let mhz = sysNum(base["cpuMhz"])
+        if cores != nil || mhz != nil || sysNum(current["load1"]) != nil {
+            HStack(spacing: 12) {
+                if let cores { Text("\(cores) 核") }
+                if let mhz, mhz > 0 {
+                    Text((mhz / 1000).formatted(.number.precision(.fractionLength(0...2))) + " GHz")
+                }
+                if let one = sysNum(current["load1"]) {
+                    Spacer(minLength: 0)
+                    HStack(spacing: 4) { Text("1 分钟负载"); Text(one.formatted(.number.precision(.fractionLength(2)))) }
+                }
+            }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+        }
     }
 
     private func systemLabel(_ title: LocalizedStringKey, _ symbol: String, _ ink: Color) -> some View {
@@ -116,8 +174,8 @@ struct DashboardHome:View {
         } icon: {
             Image(systemName: symbol).font(.system(size: 16, weight: .medium))
                 .symbolRenderingMode(.monochrome)
-                .foregroundStyle(.white).frame(width: 29, height: 29)
-                .background(ink, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .foregroundStyle(ink).frame(width: 29, height: 29)
+                .background(ink.opacity(0.13), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                 .accessibilityHidden(true)
         }
         .frame(minHeight: 33)
@@ -153,74 +211,19 @@ struct DashboardHome:View {
                 Text("\(fetchMillis) ms").monospacedDigit().fixedSize()
                     .accessibilityLabel("请求耗时 \(fetchMillis) ms")
             }
-        }.font(.subheadline).foregroundStyle(.secondary)
-    }
-
-    private func readings(_ kinds: [MonitorKind]) -> some View {
-        let layout = type.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
-        return layout {
-            ForEach(kinds) { kind in
-                metricButton(kind)
-            }
-        }
-    }
-
-    private func number(_ kind: MonitorKind) -> Double? {
-        switch kind {
-        case .cpu: sysNum(current["cpuUsedPercent"])
-        case .memory: sysNum(current["memoryUsedPercent"])
-        case .disk: sysNum(rootDisk?["usedPercent"])
-        case .download: counterRate("netBytesRecv")
-        case .upload: counterRate("netBytesSent")
-        }
-    }
-
-    private func metricButton(_ kind: MonitorKind) -> some View {
-        let active = metric == kind
-        let value = number(kind)
-        let (digits, unit) = MonitorNumber.parts(value, rate: kind.isRate)
-        return Button {
-            metric = kind
-        } label: {
-            VStack(alignment: .leading, spacing: 7) {
-                HStack(spacing: 5) {
-                    if distinguish && active {
-                        Image(systemName: "checkmark").foregroundStyle(kind.ink)
-                    } else if kind.isRate {
-                        Image(systemName: kind == .download ? "arrow.down" : "arrow.up")
-                            .foregroundStyle(kind.ink)
-                    } else {
-                        Image(systemName: kind == .cpu ? "cpu" : (kind == .memory ? "memorychip" : "internaldrive"))
-                            .foregroundStyle(kind.ink).accessibilityHidden(true)
-                    }
-                    Text(kind.label).foregroundStyle(active ? kind.ink : Color.secondary)
-                }
-                .font(.subheadline.weight(active ? .semibold : .regular))
-                MonitorNumber(value: value, rate: kind.isRate, emphasis: active ? kind.ink : nil)
-            }
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(kind.label))
-        .accessibilityValue(Text(verbatim: digits + unit))
-        .accessibilityHint("查看趋势")
-        .accessibilityAddTraits(active ? .isSelected : [])
-        .accessibilityIdentifier("metric." + kind.rawValue)
+        }.font(.caption).foregroundStyle(.secondary)
     }
 
     private var detailsSection: some View {
         DisclosureGroup {
             SysMetric(label:"系统负载", value:sysNum(current["loadUsagePercent"]),
                       detail:["load1","load5","load15"].map{sysText(current[$0])}.joined(separator:" / "))
-            SysMetric(label:"内存",value:sysNum(current["memoryUsedPercent"]),detail:"\(sysBytes(current["memoryUsed"])) / \(sysBytes(current["memoryTotal"]))")
+            SysMetric(label:"内存",value: MonitorValues.memory(current),detail:"\(sysBytes(current["memoryUsed"])) / \(sysBytes(current["memoryTotal"]))")
             if (sysNum(current["swapMemoryTotal"]) ?? 0)>0 {
-                SysMetric(label:"交换空间",value:sysNum(current["swapMemoryUsedPercent"]),detail:"\(sysBytes(current["swapMemoryUsed"])) / \(sysBytes(current["swapMemoryTotal"]))")
+                SysMetric(label:"交换空间",value: MonitorValues.memory(current, swap: true),detail:"\(sysBytes(current["swapMemoryUsed"])) / \(sysBytes(current["swapMemoryTotal"]))")
             }
             if let root = rootDisk {
-                SysMetric(label:"主磁盘",value:sysNum(root["usedPercent"]),detail:"\(sysBytes(root["used"])) / \(sysBytes(root["total"]))")
+                SysMetric(label:"主磁盘",value: MonitorValues.disk(root),detail:"\(sysBytes(root["used"])) / \(sysBytes(root["total"]))")
             }
             if let perCPU=current["cpuPercent"] as? [Any], !perCPU.isEmpty {
                 DisclosureGroup("每核 CPU") {
@@ -282,10 +285,20 @@ struct DashboardHome:View {
             }
         }
     }
+    private var hostReadings: SysObject {
+        var values = current
+        for key in ["memoryFree", "memoryAvailable", "memoryCache"] {
+            if let bytes = sysNum(current[key]) { values[key] = MonitorNumber.bytes(bytes) }
+        }
+        return values
+    }
+
     private var hostSection: some View {
         DisclosureGroup {
-            SysFacts(obj:base,keys:[("ipV4Addr","IPv4"),("kernelArch","架构"),("cpuModelName","处理器"),("cpuCores","物理核"),("cpuLogicalCores","逻辑核"),("kernelVersion","内核"),("virtualizationSystem","虚拟化"),("cpuMhz","CPU MHz"),("systemProxy","系统代理")]); SysFacts(obj:current,keys:[("timeSinceUptime","启动时间"),("procs","进程数"),("load1","1 分钟负载"),("load5","5 分钟负载"),("load15","15 分钟负载"),("cpuTotal","CPU 总数"),("memoryFree","空闲内存（字节）"),("memoryAvailable","可用内存（字节）"),("memoryCache","缓存（字节）")])
+            SysFacts(obj:PanelHostFields.normalized(base),keys:[("ipV4Addr","IPv4"),("kernelArch","架构"),("cpuModelName","处理器"),("cpuCores","物理核"),("cpuLogicalCores","逻辑核"),("kernelVersion","内核"),("virtualizationSystem","虚拟化"),("cpuMhz","CPU MHz"),("systemProxy","系统代理")])
+            SysFacts(obj:hostReadings,keys:[("timeSinceUptime","启动时间"),("procs","进程数"),("load1","1 分钟负载"),("load5","5 分钟负载"),("load15","15 分钟负载"),("cpuTotal","CPU 总数"),("memoryFree","空闲内存"),("memoryAvailable","可用内存"),("memoryCache","缓存")])
         } label: { systemLabel("主机信息", "server.rack", .indigo) }
+        .accessibilityIdentifier("dashboard.host")
     }
     @ViewBuilder private var devicesSection:some View {
         ForEach(["topCPUItems","topMemItems","gpuData","xpuData","diskData"],id:\.self) { key in
@@ -335,11 +348,16 @@ struct DashboardHome:View {
             if baseAlso { let data=try sysObj(await sysPath("GET","dashboard/base/"+tail,api)); try Task.checkCancellation(); guard num==serial else{return}; base=data; if current.isEmpty,let cached=data["currentInfo"] as? SysObject { current=cached } }
             let began=ContinuousClock.now; let fresh=try sysObj(await sysPath("GET","dashboard/current/"+tail,api)); try Task.checkCancellation(); guard num==serial else{return}
             let span=began.duration(to:.now).components;fetchMillis=Int(span.seconds*1000 + span.attoseconds/1_000_000_000_000_000);prev=current; prevStamp=stamp; let now=Date(); current=fresh; stamp=now; fail=nil
-            if let prior = prevStamp, now.timeIntervalSince(prior) > Double(max(2, interval * 2)) {
+            if let prior = prevStamp, now.timeIntervalSince(prior) > Double(max(3, interval * 3))
+                || (sysInt(fresh["uptime"]) ?? Int.max) < (sysInt(prev["uptime"]) ?? 0) {
                 history = []; prev = [:]; prevStamp = nil
             }
             history.removeAll{now.timeIntervalSince($0.time)>65}
-            history.append(SysSample(time:now,cpu:sysNum(fresh["cpuUsedPercent"]),memory:sysNum(fresh["memoryUsedPercent"]),disk:sysNum(rootDisk?["usedPercent"]),received:counterRate("netBytesRecv"),sent:counterRate("netBytesSent")))
+            history.append(SysSample(time: now, cpu: sysNum(fresh["cpuUsedPercent"]),
+                                     memory: MonitorValues.memory(fresh), disk: MonitorValues.disk(rootDisk),
+                                     received: counterRate("netBytesRecv"), sent: counterRate("netBytesSent"),
+                                     swap: MonitorValues.memory(fresh, swap: true), load1: sysNum(fresh["load1"]),
+                                     load5: sysNum(fresh["load5"]), load15: sysNum(fresh["load15"])))
             if history.count>75 { history.removeFirst(history.count-75) }
         } catch { if !Task.isCancelled && num==serial {fail=error.localizedDescription} }
     }

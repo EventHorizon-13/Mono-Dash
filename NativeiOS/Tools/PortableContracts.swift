@@ -66,6 +66,35 @@ import FoundationNetworking
         try verify(cert("", "pending").state == .pending, "pending without date")
         try verify(AppSummary.description(["description":"English","shortDescZh":" 中文 "], chinese:true)=="中文","prefer localized store copy")
         try verify(AppSummary.description(["description":"English","shortDescZh":" "], chinese:true)=="English","fallback to single description")
+        // The status field can itself be an entire host record, including a private host ID.
+        let hostRecord = #"{"hostname":"private-name","hostId":"private-token","virtualizationSystem":"","virtualizationRole":""}"#
+        func hostValue(_ raw: Any) -> String {
+            let result = PanelHostFields.normalized(["virtualizationSystem":raw])
+            return sysText(result["virtualizationSystem"])
+        }
+        try verify(hostValue(hostRecord) == "—", "empty host virtualization does not reveal the record")
+        try verify(hostValue("kvm") == "KVM", "scalar provider")
+        try verify(hostValue(["virtualizationSystem":"docker","hostId":"hidden"]) == "Docker", "nested provider")
+        try verify(hostValue(#"{"virtualizationSystem":"kvm","virtualizationRole":"guest","hostId":"private-token"}"#).hasPrefix("KVM · "), "role")
+        try verify(hostValue("{\"hostname\":\"private-name\"") == "—", "broken JSON never becomes a label")
+        try verify(hostValue(["hostname":"private-name","hostId":"private-token"]) == "—", "unknown object")
+        try verify(hostValue("[\"private-token\"]") == "—" && hostValue(NSNull()) == "—", "array and null")
+        try verify(hostValue(UUID().uuidString) == "—", "bare device id is not a hypervisor")
+        try verify(hostValue("\"{\\\"virtualizationSystem\\\":\\\"qemu\\\"}\"") == "QEMU", "twice encoded host")
+        try verify(PanelHostFields.virtualization(["virtualizationSystem":"", "virtualizationRole":"guest"]) != nil, "role alone")
+        try verify(MonitorValues.memory(["swapMemoryTotal":0,"swapMemoryUsedPercent":0], swap:true) == nil, "disabled swap")
+        try verify(MonitorValues.memory(["memoryUsed":65,"memoryTotal":100]) == 65, "memory ratio")
+        try verify(MonitorValues.disk(["used":0,"total":100]) == 0, "true zero disk")
+        var flow = ProfileTrace()
+        func readRate(_ sent:Int, _ uptime:Int, _ delta:Double, _ url:URL) -> Double? {
+            let reading = ProfileSnapshot.parse(["currentInfo":["netBytesSent":sent, "uptime":uptime, "cpuUsedPercent":1]])
+            return flow.observe(reading, for:url, at:start.addingTimeInterval(delta), interval:5).speed.sent
+        }
+        try verify(readRate(100, 10, 0, host) == nil, "first sample")
+        try verify(readRate(200, 15, 5, host) == 20, "real time rate")
+        try verify(readRate(300, 1, 10, host) == nil, "reboot")
+        try verify(readRate(400, 31, 40, host) == nil, "background gap")
+        try verify(readRate(450, 36, 45, host.appendingPathComponent("elsewhere")) == nil, "different endpoint")
         print("PASS: \(count) file/terminal/monitor/profile/catalog/certificate contracts (production Swift, no real host).")
     }
 }

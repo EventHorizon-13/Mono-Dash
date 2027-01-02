@@ -18,7 +18,7 @@ struct MonitorTrend: View {
         }
         guard let high = readings.max() else { return nil }
         if metric.isRate { return max(1, high * 1.08) }
-        return max(10, ceil(high / 10) * 10)
+        return max(100, ceil(high / 10) * 10)
     }
 
     private var selected: SysSample? {
@@ -32,10 +32,10 @@ struct MonitorTrend: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: 6) {
             if let ceiling {
                 plot(ceiling)
-                    .frame(height: 170)
+                    .frame(height: 96)
                     .chartXSelection(value: $inspection)
                     .accessibilityLabel(Text(metric.label))
                     .accessibilityIdentifier("trend." + metric.rawValue)
@@ -51,7 +51,7 @@ struct MonitorTrend: View {
                     }
                     Spacer(minLength: 2)
                     time(window.upperBound)
-                }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }.font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                 if let other {
                     HStack(spacing: 16) {
                         legend(metric, dashed: false)
@@ -60,7 +60,7 @@ struct MonitorTrend: View {
                 }
             } else {
                 Text("暂无采样数据").font(.subheadline).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity).frame(height: 194)
+                    .frame(maxWidth: .infinity).frame(height: 112)
             }
         }
         .onChange(of: metric) { _, _ in inspection = nil }
@@ -88,7 +88,7 @@ struct MonitorTrend: View {
                 if let value = metric.reading(point) {
                     AreaMark(x: .value("时间", point.time), y: .value("读数", value))
                         .interpolationMethod(.monotone)
-                        .foregroundStyle(LinearGradient(colors: [metric.ink.opacity(0.16), .clear],
+                        .foregroundStyle(LinearGradient(colors: [metric.ink.opacity(0.24), .clear],
                                                         startPoint: .top, endPoint: .bottom))
                     LineMark(x: .value("时间", point.time), y: .value("读数", value),
                              series: .value("指标", metric.rawValue))
@@ -122,12 +122,11 @@ struct MonitorTrend: View {
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 0.6, dash: [2, 4]))
             }
         }
-        .chartXAxis(.hidden)
-        .padding(.horizontal, 5)
-        .overlay(alignment: .topLeading) {
-            Text(metric.isRate ? formatted(maximum) : (maximum / 100).formatted(.percent.precision(.fractionLength(0))))
-                .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
-                .padding(.trailing, 8).background(Color(uiColor: .secondarySystemGroupedBackground)).offset(y: -7)
+        .chartXAxis {
+            AxisMarks(values: .automatic(desiredCount: 8)) { _ in
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [2, 4]))
+            }
         }
+        .padding(.horizontal, 5)
     }
 }

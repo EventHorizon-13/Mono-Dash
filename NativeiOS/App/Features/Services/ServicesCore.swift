@@ -223,6 +223,8 @@ struct SvcPaged<Detail:View>:View{
     var body: some View {
         pageList
             .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .font(.subheadline)
             .task(id: q) {
                 do {
                     try await Task.sleep(for: .milliseconds(220))
@@ -238,7 +240,7 @@ struct SvcRow:View {
     init(_ r:SvcData,headline:[String],sub:[String]=[]){self.r=r;self.headline=headline;self.sub=sub}
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(SvcValues.first(r, headline)).font(.body.weight(.medium))
+            Text(SvcValues.first(r, headline)).font(.subheadline.weight(.medium))
             let subtitle = sub.map { SvcValues.text(r[$0]) }.filter { !$0.isEmpty }.joined(separator: " · ")
             if !subtitle.isEmpty { Text(subtitle).font(.footnote).foregroundStyle(.secondary) }
         }.padding(.vertical, 3)

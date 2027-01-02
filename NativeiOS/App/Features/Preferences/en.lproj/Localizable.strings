@@ -685,3 +685,23 @@
 "等待中" = "Pending";
 "监控" = "Monitoring";
 "剩余 1 天" = "1 day left";
+
+// Compact monitoring
+"宿主机" = "Host";
+"客户机" = "Guest";
+"未使用代理" = "No proxy";
+"空闲内存" = "Free memory";
+"可用内存" = "Available memory";
+"累计" = "Transferred";
+"平均负载" = "Load average";
+"未启用" = "Disabled";
+"交换" = "Swap";
+"已用" = "Used";
+"总计" = "Total";
+"%lld 天" = "%lld d";
+"%lld 小时" = "%lld h";
+"%lld 分钟" = "%lld min";
+"%lld 核" = "%lld cores";
+"返回 CPU 趋势" = "Show CPU history";
+"1 分钟负载" = "1 min load";
+"虚拟化" = "Virtualization";

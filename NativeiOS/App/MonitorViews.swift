@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import SwiftUI
-import Charts
+
 
 extension Color {
     // Light and dark values are paired by meaning rather than the current screen.
@@ -14,23 +14,21 @@ extension Color {
                            blue: CGFloat(rgb & 255) / 255, alpha: 1)
         })
     }
-    static let monitorBlue = monitorColor(0x3866A7, 0x91B8F5, increased: (0x214E8B, 0xACCBFF))
-    static let monitorViolet = monitorColor(0x775B9E, 0xBDABE5, increased: (0x53387B, 0xD4C4F5))
-    static let monitorOchre = monitorColor(0x906120, 0xE6BB82, increased: (0x734307, 0xF8CE96))
-    static let monitorJade = monitorColor(0x16765F, 0x79C9B0, increased: (0x0C5A48, 0x99DFC8))
+    static let monitorBlue = monitorColor(0x136AC4, 0x39A5FF, increased: (0x214E8B, 0xACCBFF))
+    static let monitorViolet = monitorColor(0x7644BE, 0xBD82FF, increased: (0x53387B, 0xD4C4F5))
+    static let monitorOchre = monitorColor(0xA9560B, 0xFF983F, increased: (0x734307, 0xF8CE96))
+    static let monitorJade = monitorColor(0x087A61, 0x26D3A0, increased: (0x0C5A48, 0x99DFC8))
     static let monitorOnline = monitorColor(0x399A79, 0x69BE9F, increased: (0x0C5A48, 0x99DFC8))
-    static let monitorSpark = monitorColor(0x5B7FB6, 0x8FADE2, increased: (0x214E8B, 0xACCBFF))
+    static let monitorSpark = monitorColor(0x337DC8, 0x5CB5FF, increased: (0x214E8B, 0xACCBFF))
+    static let monitorCyan = monitorColor(0x007687, 0x25CBE3, increased: (0x00535B, 0x7DEEFF))
+    static let monitorRose = monitorColor(0xC52858, 0xFF577E, increased: (0xA01D48, 0xFF97AC))
+    static let monitorCard = monitorColor(0xFFFFFF, 0x191C25, increased: (0xFFFFFF, 0x212632))
+    static let monitorPaper = monitorColor(0xF2F3F7, 0x080A10, increased: (0xE7EAF0, 0x000000))
 
-    static let monitorPaper = Color(uiColor: UIColor { traits in
-        if traits.accessibilityContrast == .high { return .systemBackground }
-        return traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.051, green: 0.059, blue: 0.067, alpha: 1)
-            : UIColor(red: 0.992, green: 0.992, blue: 0.988, alpha: 1)
-    })
 }
 
 enum MonitorKind: String, Identifiable, CaseIterable {
-    case cpu, memory, disk, download, upload
+    case cpu, memory, disk, download, upload, swap
     var id: Self { self }
     var label: LocalizedStringKey {
         switch self {
@@ -39,14 +37,27 @@ enum MonitorKind: String, Identifiable, CaseIterable {
         case .disk: "磁盘"
         case .download: "下载"
         case .upload: "上传"
+        case .swap: "交换空间"
         }
     }
     var ink: Color {
         switch self {
         case .cpu: .monitorBlue
         case .memory: .monitorViolet
-        case .disk, .upload: .monitorOchre
-        case .download: .monitorJade
+        case .disk: .monitorCyan
+        case .upload: .monitorJade
+        case .download: .monitorCyan
+        case .swap: .monitorOchre
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .cpu: "cpu"
+        case .memory: "memorychip.fill"
+        case .swap: "arrow.triangle.2.circlepath"
+        case .disk: "internaldrive.fill"
+        case .upload: "arrow.up.circle.fill"
+        case .download: "arrow.down.circle.fill"
         }
     }
     var isRate: Bool { self == .download || self == .upload }
@@ -56,7 +67,7 @@ enum MonitorKind: String, Identifiable, CaseIterable {
         case .memory: .cpu
         case .download: .upload
         case .upload: .download
-        case .disk: nil
+        case .disk, .swap: nil
         }
     }
     func reading(_ sample: SysSample) -> Double? {
@@ -66,21 +77,12 @@ enum MonitorKind: String, Identifiable, CaseIterable {
         case .disk: sample.disk
         case .download: sample.received
         case .upload: sample.sent
+        case .swap: sample.swap
         }
     }
 }
 
-/// Use a smaller unit on the same baseline. Keep missing data distinct from zero.
-struct MonitorNumber: View {
-    let value: Double?
-    var rate = false
-    var compact = false
-    var terminal = false
-    var emphasis: Color? = nil
-    @ScaledMetric(relativeTo: .title) private var large: CGFloat = 31
-    @ScaledMetric(relativeTo: .body) private var small: CGFloat = 19
-    @ScaledMetric(relativeTo: .title2) private var medium: CGFloat = 24
-
+enum MonitorNumber {
     static func parts(_ value: Double?, rate: Bool, compact: Bool = false) -> (String, String) {
         guard let value, value.isFinite, value >= 0 else { return ("—", "") }
         if !rate { return (value.formatted(.number.precision(.fractionLength(compact ? 0 : 1))), "%") }
@@ -94,75 +96,57 @@ struct MonitorNumber: View {
         return (number.formatted(.number.precision(.fractionLength(0...(number < 10 ? 2 : 0)))), names[unit])
     }
 
-    var body: some View {
-        let (digits, suffix) = Self.parts(value, rate: rate, compact: compact)
-        let size = compact ? small : (rate ? medium : large)
-        HStack(alignment: .firstTextBaseline, spacing: rate ? 4 : 1) {
-            Text(digits)
-                .font(.system(size: size, weight: .medium, design: terminal ? .monospaced : .default))
-                .monospacedDigit()
-                .foregroundStyle(emphasis ?? Color.primary)
-            if !suffix.isEmpty {
-                Text(suffix).font(.system(size: size * (compact ? 0.72 : 0.60)))
-                    .foregroundStyle(emphasis ?? Color.secondary)
-            }
-        }
-        .lineLimit(1).minimumScaleFactor(0.7)
+    static func text(_ value: Double?, rate: Bool = false, compact: Bool = false) -> String {
+        let pair = parts(value, rate: rate, compact: compact)
+        return pair.0 + (rate && !pair.1.isEmpty ? " " : "") + pair.1
+    }
+
+    static func bytes(_ value: Double?) -> String {
+        guard let value, value.isFinite, value >= 0 else { return "—" }
+        let pair = parts(value, rate: true)
+        return pair.0 + " " + String(pair.1.dropLast(2))
     }
 }
 
-struct ProfileReadings: View {
-    let snapshot: ProfileSnapshot
-    let terminal: Bool
-    @Environment(\.dynamicTypeSize) private var type
-
+struct MonitorBackdrop: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var solid
     var body: some View {
-        if type.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: 8) { readings(stacked: false) }
-        } else {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 14) { readings(stacked: false) }
-                HStack(spacing: 12) { readings(stacked: true) }
+        Color.monitorPaper.overlay(alignment: .topTrailing) {
+            if !solid {
+                RadialGradient(colors: [Color.monitorCyan.opacity(scheme == .dark ? 0.145 : 0.085), .clear],
+                               center: .topTrailing, startRadius: 0, endRadius: 395)
             }
-        }
-    }
-
-    private func readings(stacked: Bool) -> some View {
-        let layout = stacked
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 7))
-        return ForEach([MonitorKind.cpu, .memory, .disk]) { item in
-            let number = item == .cpu ? snapshot.cpu : (item == .memory ? snapshot.ram : snapshot.disk)
-            layout {
-                HStack(spacing: 4) {
-                    Circle().fill(item.ink).frame(width: 6, height: 6).accessibilityHidden(true)
-                    Text(item.label).font(.footnote).foregroundStyle(.secondary)
-                }.fixedSize()
-                MonitorNumber(value: number, compact: true, terminal: terminal)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
+        }.ignoresSafeArea()
     }
 }
 
-struct ProfileSparkline: View {
-    let points: [ProfilePoint]
-    var body: some View {
-        if points.count >= 2 {
-            Chart(points) { point in
-                AreaMark(x: .value("时间", point.time), y: .value("CPU", point.percent))
-                    .interpolationMethod(.monotone)
-                    .foregroundStyle(LinearGradient(colors: [Color.monitorSpark.opacity(0.105), .clear],
-                                                    startPoint: .top, endPoint: .bottom))
-                LineMark(x: .value("时间", point.time), y: .value("CPU", point.percent))
-                    .interpolationMethod(.monotone).foregroundStyle(Color.monitorSpark)
-                    .lineStyle(StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+private struct MonitorSurface: ViewModifier {
+    var ink: Color
+    var amount: Double
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    @Environment(\.colorSchemeContrast) private var contrast
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 19, style: .continuous)
+        content.frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                ZStack {
+                    Color.monitorCard
+                    if !solid {
+                        LinearGradient(colors: [.clear, ink.opacity(amount * (scheme == .dark ? 1.0 : 0.58))],
+                                       startPoint: .bottomLeading, endPoint: .topTrailing)
+                    }
+                }.clipShape(shape)
             }
-            .chartXAxis(.hidden).chartYAxis(.hidden).chartLegend(.hidden)
-            .chartYScale(domain: 0.0...max(10, (points.map(\.percent).max() ?? 0) * 1.10))
-            .frame(width: 108, height: 38)
-            .accessibilityHidden(true)
-        }
+            .overlay { shape.strokeBorder(Color.primary.opacity(contrast == .increased ? 0.23 : 0.065), lineWidth: 0.75) }
+            .contentShape(shape)
+    }
+}
+
+extension View {
+    func monitorSurface(_ ink: Color, wash: Double = 0.04) -> some View {
+        modifier(MonitorSurface(ink: ink, amount: wash))
     }
 }
 
@@ -178,18 +162,21 @@ struct PanelSymbol: View {
              "square.grid.2x2", "list.bullet.rectangle", "cpu", "network": return .monitorViolet
         case "clock", "archivebox", "externaldrive", "chart.pie", "internaldrive",
              "camera.viewfinder", "wrench.adjustable": return .monitorOchre
-        case "terminal", "key.horizontal", "switch.2": return .secondary
+        case "terminal", "bolt.fill", "key.horizontal", "app.badge": return .monitorRose
+        case "circle.lefthalf.filled", "widget.small", "arrow.triangle.2.circlepath.circle.fill": return .monitorViolet
+        case "timer", "rectangle.grid.1x2", "clock.arrow.circlepath": return .monitorOchre
+        case "arrow.clockwise", "language", "globe.asia.australia": return .monitorJade
         default: return .monitorBlue
         }
     }
 
     var body: some View {
         Image(systemName: name)
-            .font(.system(size: size * 0.52, weight: .medium))
+            .font(.system(size: size * 0.57, weight: .medium))
             .symbolRenderingMode(.monochrome)
             .foregroundStyle(ink)
             .frame(width: size, height: size)
-            .background(ink.opacity(0.115), in: RoundedRectangle(cornerRadius: size * 0.26, style: .continuous))
+            .background(ink.opacity(0.115), in: RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
             .accessibilityHidden(true)
     }
 }
@@ -199,8 +186,8 @@ struct PanelDestination: View {
     let symbol: String
     var body: some View {
         HStack(spacing: 12) {
-            PanelSymbol(name: symbol, size: 30)
-            Text(title).foregroundStyle(.primary)
+            PanelSymbol(name: symbol, size: 29)
+            Text(title).font(.subheadline).foregroundStyle(.primary)
         }.padding(.vertical, 2)
     }
 }

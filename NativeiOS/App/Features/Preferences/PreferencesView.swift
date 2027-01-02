@@ -22,27 +22,28 @@ struct PreferencesView:View {
                 NavigationLink { MonoSyncView(store:store) } label: { PanelDestination(title:"同步与迁移",symbol:"arrow.triangle.2.circlepath") }
             }
             Section("外观") {
-                Picker("显示模式",selection:$appearance) {
+                Picker(selection:$appearance) {
                     Text("跟随系统").tag("system").accessibilityIdentifier("prefs.appearance.system")
                     Text("浅色").tag("light").accessibilityIdentifier("prefs.appearance.light")
                     Text("深色").tag("dark").accessibilityIdentifier("prefs.appearance.dark")
                 }
+                label: { PanelDestination(title:"显示模式",symbol:"circle.lefthalf.filled") }
                 // Announce the actual choice on the collapsed native Picker.
                 .accessibilityValue(Text(LocalizedStringKey(appearance == "light" ? "浅色" : appearance == "dark" ? "深色" : "跟随系统")))
                 .accessibilityIdentifier("prefs.appearance.mode")
-                Picker("图标",selection:$icon) {Text("默认").tag("default");Text("深色").tag("dark");Text("随外观变化").tag("adaptive")}
-                Picker("服务器卡片",selection:$style) {Text("简洁").tag("simple");Text("终端风格").tag("terminal")}
-                Picker("语言",selection:$language) {Text("跟随系统").tag("");Text("简体中文").tag("zh-Hans");Text(verbatim:"English").tag("en")}
+                Picker(selection:$icon) {Text("默认").tag("default");Text("深色").tag("dark");Text("随外观变化").tag("adaptive")} label: { PanelDestination(title:"图标",symbol:"app.badge") }
+                Picker(selection:$style) {Text("简洁").tag("simple");Text("终端风格").tag("terminal")} label: { PanelDestination(title:"服务器卡片",symbol:"rectangle.grid.1x2") }
+                Picker(selection:$language) {Text("跟随系统").tag("");Text("简体中文").tag("zh-Hans");Text(verbatim:"English").tag("en")} label: { PanelDestination(title:"语言",symbol:"globe.asia.australia") }
             }
             Section("网络与状态") {
-                Toggle("自动刷新服务器",isOn:$refresh)
-                if refresh { Stepper("每 \(interval) 秒刷新",value:$interval,in:1...300) }
-                Stepper("请求超时：\(timeout) 秒",value:$timeout,in:5...300)
+                Toggle(isOn:$refresh) { PanelDestination(title:"自动刷新服务器",symbol:"arrow.clockwise") }
+                if refresh { Stepper(value:$interval,in:1...300) { PanelDestination(title:"每 \(interval) 秒刷新",symbol:"clock.arrow.circlepath") } }
+                Stepper(value:$timeout,in:5...300) { PanelDestination(title:"请求超时：\(timeout) 秒",symbol:"timer") }
                 NavigationLink { HeadersEditor() } label: { PanelDestination(title:"自定义请求头",symbol:"network") }
-                Toggle("实时活动",isOn:$live).onChange(of:live){ _,v in if !v { Task {await NativeActivity.clear()} }}
+                Toggle(isOn:$live) { PanelDestination(title:"实时活动",symbol:"bolt.fill") }.onChange(of:live){ _,v in if !v { Task {await NativeActivity.clear()} }}
             }
             Section {
-                Toggle("允许小组件使用自定义请求头",isOn:$widgetHeaders)
+                Toggle(isOn:$widgetHeaders) { PanelDestination(title:"允许小组件使用自定义请求头",symbol:"rectangle.3.group") }
                     .disabled(!NativeWidgetBridge.available)
                 if !NativeWidgetBridge.available { Text("此安装未获得 Apple App Group，小组件无法读取服务器资料。").font(.footnote).foregroundStyle(.secondary) }
             } header:{Text("小组件")} footer:{Text("仅在你允许时，小组件才会通过分隔的共享钥匙串读取自定义请求头。这些请求头可能包含身份凭据。")}
@@ -55,7 +56,10 @@ struct PreferencesView:View {
         .listStyle(.insetGrouped)
         .listSectionSpacing(18)
         .contentMargins(.top, 8, for: .scrollContent)
+        .environment(\.defaultMinListRowHeight, 51)
+        .font(.subheadline)
         .navigationTitle("设置")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 private struct HeadersEditor:View {

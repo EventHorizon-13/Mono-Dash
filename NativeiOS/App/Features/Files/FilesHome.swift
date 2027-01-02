@@ -262,7 +262,7 @@ struct FilesHome: View {
                 if state.editMode{selectionIcon(f)}
                 icon(f, grid: false)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(f.name).font(.body.weight(.medium)).foregroundStyle(.primary)
+                    Text(f.name).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
                         .lineLimit(2).truncationMode(.middle)
                     if !summary.isEmpty { Text(summary).font(.footnote).foregroundStyle(.secondary) }
                 }

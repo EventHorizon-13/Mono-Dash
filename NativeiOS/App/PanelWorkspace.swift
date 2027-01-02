@@ -45,7 +45,7 @@ struct PanelWorkspace:View {
             Tab("更多",systemImage:"ellipsis",value:.more){
                 NavigationStack(path:$morePath) { more.toolbar { exitToolbar } }.tint(Color.monitorBlue)
             }
-        }.tabBarMinimizeBehavior(.never).tint(Color.monitorBlue)
+        }.tabBarMinimizeBehavior(.never).tint(Color.monitorRose)
     }
     func navigation<Content:View>(@ViewBuilder _ content:()->Content)->some View {
         NavigationStack{
@@ -69,6 +69,7 @@ struct PanelWorkspace:View {
         .listSectionSpacing(18)
         .contentMargins(.top, 8, for: .scrollContent)
         .navigationTitle("更多")
+        .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: PanelRoute.self) { $0.screen(api) }
     }
 
@@ -84,7 +85,7 @@ struct PanelWorkspace:View {
                                 .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
                         } else {
                             VStack(spacing: 8) {
-                                PanelSymbol(name: route.symbol, size: 42)
+                                PanelSymbol(name: route.symbol, size: 37)
                                 Text(route.label).font(.footnote.weight(.medium)).foregroundStyle(.primary)
                                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                             }

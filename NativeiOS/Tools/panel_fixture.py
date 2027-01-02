@@ -64,7 +64,7 @@ class Panel(BaseHTTPRequestHandler):
             return self.website_domain_fixture(path,body)
         current={"cpuUsedPercent":12.5,"memoryUsedPercent":25,"memoryTotal":8192,"memoryUsed":2048,"uptime":86400,"timeSinceUptime":"1 day"}
         values={
-          "/api/v2/dashboard/base/all/all":{"hostname":"Mono CI Host","os":"Linux","prettyDistro":"Fixture Linux","cpuCores":4,"currentInfo":current},
+          "/api/v2/dashboard/base/all/all":{"hostname":"Mono CI Host","os":"Linux","prettyDistro":"Fixture Linux","cpuCores":4,"virtualizationSystem":json.dumps({"hostname":"INTERNAL_HOST_ONLY","virtualizationSystem":"","virtualizationRole":"","hostId":"DO_NOT_DISPLAY"}),"currentInfo":current},
           "/api/v2/dashboard/current/all/all":current,
           "/api/v2/dashboard/base/os":{"prettyDistro":"Fixture Linux"},
           "/api/v2/hosts/disks":{"totalDisks":1,"totalCapacity":1048576,"disks":[{"device":"fixture-disk","size":"1 MiB","mountPoint":"/"}]},

@@ -56,6 +56,22 @@ import XCTest
         XCTAssertTrue(cpu.exists)
         screenshot(app, "native-dashboard-paused")
         pause.tap()
+        let hostDetails = app.descendants(matching: .any)["dashboard.host"].firstMatch
+        for _ in 0..<4 {
+            if hostDetails.exists && hostDetails.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(hostDetails.isHittable)
+        hostDetails.tap()
+        let virtualization = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "虚拟化")).firstMatch
+        for _ in 0..<3 {
+            if virtualization.exists && virtualization.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(virtualization.exists)
+        XCTAssertFalse(app.debugDescription.contains("DO_NOT_DISPLAY"))
+        XCTAssertFalse(app.debugDescription.contains("INTERNAL_HOST_ONLY"))
+        screenshot(app, "native-virtualization")
         let more=app.tabBars.buttons["更多"];XCTAssertTrue(more.exists);more.tap()
         XCTAssertTrue(app.buttons["route.apps"].waitForExistence(timeout:6) || app.descendants(matching:.any)["route.apps"].firstMatch.exists)
         screenshot(app,"native-more-light")

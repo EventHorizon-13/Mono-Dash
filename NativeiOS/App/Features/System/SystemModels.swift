@@ -160,3 +160,78 @@ enum SysSchedule {
         return ("自定义",d)
     }
 }
+
+/// Some panels put a serialized host record in virtualizationSystem.
+/// Read the two presentation fields only. Never stringify a whole host object.
+enum PanelHostFields {
+    static func virtualization(_ base: SysObject) -> String? {
+        func scalar(_ text: String) -> String? {
+            let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty, name.utf8.count <= 64,
+                  !["none","null","n/a","unknown","-","—"].contains(name.lowercased()),
+                  UUID(uuidString: name) == nil,
+                  name.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics
+                      .union(CharacterSet(charactersIn: " ._()/+-")).contains($0) }) else { return nil }
+            switch name.lowercased() {
+            case "kvm","lxc","qemu","wsl","xen": return name.uppercased()
+            case "vmware": return "VMware"
+            case "docker": return "Docker"
+            default: return name
+            }
+        }
+        var raw: Any? = base["virtualizationSystem"]
+        var role = base["virtualizationRole"] as? String
+        var kind: String?
+        for _ in 0..<4 {
+            if let object = raw as? SysObject {
+                raw = object["virtualizationSystem"]
+                if let value = object["virtualizationRole"] as? String, !value.isEmpty { role = value }
+                continue
+            }
+            guard let text = (raw as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !text.isEmpty, text.utf8.count <= 65_536 else { break }
+            if text.hasPrefix("{") || text.hasPrefix("\"") {
+                raw = try? JSONSerialization.jsonObject(with: Data(text.utf8), options: .fragmentsAllowed)
+                continue
+            }
+            kind = scalar(text)
+            break
+        }
+        let roleText: String?
+        switch role?.lowercased() {
+        case "host": roleText = NSLocalizedString("宿主机", comment: "")
+        case "guest": roleText = NSLocalizedString("客户机", comment: "")
+        default: roleText = nil
+        }
+        let result = [kind, roleText].compactMap { $0 }.joined(separator: " · ")
+        return result.isEmpty ? nil : result
+    }
+
+    static func normalized(_ base: SysObject) -> SysObject {
+        var copy = base
+        if base["virtualizationSystem"] != nil || base["virtualizationRole"] != nil {
+            copy["virtualizationSystem"] = virtualization(base) ?? "—"
+        }
+        if let proxy = base["systemProxy"] as? String, proxy.lowercased() == "noproxy" {
+            copy["systemProxy"] = NSLocalizedString("未使用代理", comment: "")
+        }
+        return copy
+    }
+}
+
+enum MonitorValues {
+    static func ratio(_ raw: Any?, used: Any?, total: Any?) -> Double? {
+        if let count = sysNum(total), count <= 0 { return nil }
+        if let value = sysNum(raw), value >= 0 { return value }
+        guard let a = sysNum(used), let b = sysNum(total), a >= 0, b > 0 else { return nil }
+        let value = a / b * 100
+        return value.isFinite ? value : nil
+    }
+    static func memory(_ obj: SysObject, swap: Bool = false) -> Double? {
+        let name = swap ? "swapMemory" : "memory"
+        return ratio(obj[name + "UsedPercent"], used: obj[name + "Used"], total: obj[name + "Total"])
+    }
+    static func disk(_ item: SysObject?) -> Double? {
+        ratio(item?["usedPercent"], used: item?["used"], total: item?["total"])
+    }
+}

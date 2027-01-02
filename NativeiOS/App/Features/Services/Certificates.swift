@@ -208,7 +208,7 @@ private struct CertificateSummary: View {
                 .accessibilityHidden(true)
             layout {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(domain.isEmpty ? "—" : domain).font(.body.weight(.medium))
+                    Text(domain.isEmpty ? "—" : domain).font(.subheadline.weight(.medium))
                         .lineLimit(detailed || size.isAccessibilitySize ? nil : 2)
                         .truncationMode(.middle)
                     Text(line).font(.footnote)
@@ -221,7 +221,7 @@ private struct CertificateSummary: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if let text = remaining(record) {
-                    Text(text).font(.subheadline.monospacedDigit())
+                    Text(text).font(.footnote.monospacedDigit())
                         .foregroundStyle(record.state == .soon ? ink : Color.secondary)
                         .fixedSize(horizontal: !size.isAccessibilitySize, vertical: true)
                 }

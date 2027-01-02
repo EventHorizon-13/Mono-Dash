@@ -48,64 +48,6 @@ struct MonoHome: View {
         catch { message = error.localizedDescription }
     }
 }
-private struct ProfileCard: View {
-    let server: PanelServer
-    let snapshot: ProfileSnapshot?
-    let history: [ProfilePoint]
-    @AppStorage("mono.cardStyle") private var style = "simple"
-    @Environment(\.dynamicTypeSize) private var type
-    @Environment(\.accessibilityDifferentiateWithoutColor) private var distinguish
-    private var terminal: Bool { style == "terminal" }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(server.name).font(.title3.weight(.semibold))
-                        .lineLimit(type.isAccessibilitySize ? nil : 2)
-                    HStack(spacing: 8) {
-                        if let snapshot, snapshot.error == nil {
-                            Image(systemName: distinguish ? "checkmark.circle" : "circle.fill")
-                                .font(distinguish ? .caption : .system(size: 7))
-                                .foregroundStyle(Color.monitorOnline)
-                        }
-                        Text(server.baseURL.host() ?? server.baseURL.absoluteString)
-                            .lineLimit(1).truncationMode(.middle)
-                        if let latency = snapshot?.latency, snapshot?.error == nil {
-                            Text("·")
-                            Text("\(latency) ms").monospacedDigit().fixedSize()
-                        }
-                    }.font(.subheadline).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-                if !type.isAccessibilitySize, snapshot?.error == nil {
-                    ProfileSparkline(points: history)
-                }
-            }
-            if let snapshot {
-                if let error = snapshot.error {
-                    Label(error, systemImage: "exclamationmark.triangle")
-                        .font(.footnote).foregroundStyle(.secondary).lineLimit(3)
-                        .padding(.trailing, 42)
-                } else {
-                    if terminal {
-                        VStack(alignment: .leading, spacing: 5) {
-                            if let processes = snapshot.processes {
-                                LabeledContent("进程", value: String(processes))
-                            }
-                            let fields = [snapshot.host, snapshot.distro, snapshot.ip, snapshot.uptime]
-                            Text(fields.filter { !$0.isEmpty }.joined(separator: " · "))
-                        }.font(.system(.footnote, design: .monospaced)).foregroundStyle(.secondary)
-                    }
-                    ProfileReadings(snapshot: snapshot, terminal: terminal).padding(.trailing, 36)
-                }
-            } else {
-                ProgressView().controlSize(.small)
-            }
-        }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-    }
-}
-
 private struct EmptyLibrary: View {
     let add: () -> Void
     var body: some View {
@@ -135,9 +77,8 @@ private struct ProfileLibrary:View {
     @Binding var traces: [UUID: ProfileTrace]
     let open: (PanelServer, ProfileShortcut?) -> Void
     @State private var showingSettings = false
-    @State private var searching = false
+    private var searching: Bool { !search.isEmpty }
     @State private var editMode: EditMode = .inactive
-    @FocusState private var focusSearch: Bool
     private var active: Bool { !showingSettings }
     @State private var editor:ProfileFormID?; @State private var removing:PanelServer?
     @State private var error:String?; @State private var search=""
@@ -150,28 +91,14 @@ private struct ProfileLibrary:View {
     var token:String { "\(active)|\(phase == .active)|\(polling)|\(interval)|" + store.servers.map{"\($0.id)\($0.baseURL)"}.joined(separator:";") }
     var body:some View {
         List {
-            if searching {
-                HStack(spacing: 10) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("搜索名称或地址", text: $search)
-                        .autocorrectionDisabled().textInputAutocapitalization(.never)
-                        .focused($focusSearch).submitLabel(.search)
-                        .onAppear { focusSearch = true }
-                    if !search.isEmpty {
-                        Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }
-                            .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("清除")
-                    }
-                }
-                .padding(.horizontal, 14).frame(minHeight: 44)
-                .background(.quaternary, in: Capsule()).listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
-            }
             if let failure = store.loadError { Section{Label(failure,systemImage:"exclamationmark.triangle") } }
             if !store.servers.isEmpty {
                 Section {
                     ForEach(shown){ entry in
                         profileRow(entry)
-                            .listRowInsets(EdgeInsets(top: 19, leading: 16, bottom: 19, trailing: 16))
+                            .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
                             .swipeActions(edge:.trailing,allowsFullSwipe:false){
                                 Button("删除",systemImage:"trash",role:.destructive){removing=entry}
                                 Button("编辑",systemImage:"pencil"){editor=ProfileFormID(entry:entry)}.tint(Color.monitorBlue)
@@ -182,9 +109,13 @@ private struct ProfileLibrary:View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
-        .contentMargins(.top, 8, for: .scrollContent)
-        .listSectionSpacing(14)
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background { MonitorBackdrop() }
+        .contentMargins(.top, 4, for: .scrollContent)
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索名称或地址")
+        .autocorrectionDisabled()
+        .textInputAutocapitalization(.never)
         .environment(\.editMode, $editMode)
         .overlay {
             if !searching && store.servers.isEmpty && store.loadError == nil {
@@ -192,7 +123,7 @@ private struct ProfileLibrary:View {
             } else if shown.isEmpty && !search.isEmpty { ContentUnavailableView.search(text:search).allowsHitTesting(false) }
         }
         .navigationTitle("服务器")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(isPresented: $showingSettings) { PreferencesView(store: store) }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
@@ -204,13 +135,8 @@ private struct ProfileLibrary:View {
                 }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                if !editMode.isEditing && !store.servers.isEmpty {
-                    Button {
-                        searching.toggle()
-                        if !searching { search = "" }
-                    } label: {
-                        Image(systemName: searching ? "xmark" : "magnifyingglass")
-                    }.accessibilityLabel(searching ? Text("关闭") : Text("搜索"))
+                if !editMode.isEditing && !searching && !store.servers.isEmpty {
+                    Button("编辑", systemImage: "pencil") { withAnimation { editMode = .active } }
                 }
                 Button("添加服务器", systemImage: "plus", action: add).accessibilityIdentifier("servers.add")
             }
@@ -232,7 +158,7 @@ private struct ProfileLibrary:View {
     }
     private func profileRow(_ entry: PanelServer) -> some View {
         Button { open(entry, nil) } label: {
-            ProfileCard(server: entry, snapshot: snapshots[entry.id],
+            ServerOverviewCard(server: entry, snapshot: snapshots[entry.id],
                         history: traces[entry.id]?.points(for: entry.baseURL) ?? [])
         }
         .buttonStyle(.plain)
@@ -240,7 +166,7 @@ private struct ProfileLibrary:View {
         .accessibilityValue(Text(verbatim: accessibilitySummary(entry)))
         .accessibilityIdentifier("server.\(entry.id)")
         .contextMenu { actions(entry) }
-        .overlay(alignment: .bottomTrailing) {
+        .overlay(alignment: .topTrailing) {
             if !editMode.isEditing {
                 Menu { actions(entry) } label: {
                     Image(systemName: "ellipsis").font(.body).foregroundStyle(.secondary)
@@ -249,7 +175,7 @@ private struct ProfileLibrary:View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("更多")
                 .accessibilityIdentifier("serverMenu.\(entry.id)")
-                .offset(x: 10, y: 9)
+                .padding(.trailing, 2).padding(.top, 10)
             }
         }
     }
@@ -274,8 +200,13 @@ private struct ProfileLibrary:View {
         var summary = [entry.baseURL.absoluteString, String(localized: "在线")]
         if let latency = snapshot.latency { summary.append("\(latency) ms") }
         for (name, value) in [("CPU", snapshot.cpu), (String(localized: "内存"), snapshot.ram),
-                              (String(localized: "磁盘"), snapshot.disk)] {
+                              (String(localized: "交换空间"), snapshot.swap), (String(localized: "磁盘"), snapshot.disk)] {
             if let value { summary.append(name + " " + (value / 100).formatted(.percent.precision(.fractionLength(0)))) }
+        }
+        let speed = snapshot.speed
+        for (title, value) in [(String(localized: "上传"), speed.sent), (String(localized: "下载"), speed.received),
+                               (String(localized: "磁盘写入"), speed.written), (String(localized: "磁盘读取"), speed.read)] {
+            if let value { summary.append(title + " " + MonitorNumber.text(value, rate: true)) }
         }
         return summary.joined(separator: ", ")
     }
@@ -292,8 +223,7 @@ private struct ProfileLibrary:View {
         func accept(_ result: (UUID, ProfileSnapshot)) {
             let (id, val) = result
             guard !Task.isCancelled, let entry = activeProfiles[id], store.servers.contains(entry) else { return }
-            snapshots[id] = val
-            traces[id, default: ProfileTrace()].append(val.cpu, for: entry.baseURL, at: Date(), interval: interval)
+            snapshots[id] = traces[id, default: ProfileTrace()].observe(val, for: entry.baseURL, at: Date(), interval: interval)
         }
         // Limit concurrent requests, not the number of saved profiles.
         await withTaskGroup(of:(UUID,ProfileSnapshot).self){ group in

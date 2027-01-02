@@ -239,7 +239,7 @@ private struct CatalogRow: View {
         HStack(alignment: .center, spacing: 14) {
             ServiceAppIcon(api: api, r: item)
             VStack(alignment: .leading, spacing: 4) {
-                Text(app).font(.body.weight(.semibold)).foregroundStyle(.primary)
+                Text(app).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                     .lineLimit(size.isAccessibilitySize ? nil : 2)
                 if installed {
                     let info = [instance != app ? instance : "", SvcValues.text(item["version"])]
@@ -251,7 +251,7 @@ private struct CatalogRow: View {
                 } else {
                     let summary = AppSummary.description(item, chinese: locale.identifier.hasPrefix("zh"))
                     if !summary.isEmpty {
-                        Text(summary).font(.subheadline).foregroundStyle(.secondary)
+                        Text(summary).font(.footnote).foregroundStyle(.secondary)
                             .lineLimit(size.isAccessibilitySize ? nil : 2)
                     }
                 }
